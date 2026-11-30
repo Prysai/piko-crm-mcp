@@ -7,13 +7,16 @@ run them inside its own transaction -- which is how the gateway's dry run works.
 """
 import hashlib
 import json
+import re
 import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
+from urllib.parse import parse_qs, urlsplit
 
 from . import perms as P
 from .errors import bad
+from .safety import digits, fold
 
 KINDS = ('contact', 'organization', 'deal', 'task', 'note', 'stage')
 MODULE_OF = {'stage': 'deal'}
@@ -25,16 +28,23 @@ STAGE_TYPES = ('open', 'won', 'lost')
 DEFAULT_STAGES = (('New', 'open', 10), ('Qualified', 'open', 30), ('Proposal', 'open', 60),
                   ('Won', 'won', 100), ('Lost', 'lost', 0))
 MAX_BODY, MAX_TEXT, MAX_STRING, MAX_LIST = 64_000, 8_000, 2_000, 50
+CHANNELS = ('wechat', 'whatsapp', 'telegram', 'instagram', 'facebook', 'messenger', 'tiktok', 'xiaohongshu', 'douyin',
+            'x', 'line', 'email', 'phone', 'other')
+# Workspace switches. Everything an unattended agent may do is off until a manager turns it on.
+SETTINGS = {'watchAccess': False,        # auto-watch may look people up (grants with `watch` too)
+            'watchCapture': False,       # auto-watch may record people (grants with `capture` too)
+            'nameMatching': False,       # lookups may match by display name (the watch rule must allow it too)
+            'watchNotesDefault': 'marked'}   # notes auto-watch reads: 'marked' (note.watch) or 'all' shared notes
 
-_S, _N, _B, _L = 'string', 'number', 'boolean', 'strings'
+_S, _N, _B, _L, _I = 'string', 'number', 'boolean', 'strings', 'identities'
 SCHEMA = {
     'contact': {'name': _S, 'company': _S, 'title': _S, 'emails': _L, 'phones': _L, 'tags': _L, 'address': _S,
-                'organization': _S, 'source': _S},
+                'organization': _S, 'source': _S, 'identities': _I},
     'organization': {'name': _S, 'website': _S, 'industry': _S, 'tags': _L, 'phones': _L, 'address': _S},
     'deal': {'title': _S, 'contact': _S, 'organization': _S, 'stage': _S, 'value': _N, 'probability': _N,
              'expectedClose': _N, 'assignee': _S, 'tags': _L, 'lostReason': _S, 'closedAt': _N},
     'task': {'title': _S, 'description': _S, 'status': _S, 'priority': _S, 'due': _N, 'assignee': _S, 'tags': _L},
-    'note': {'title': _S, 'text': _S, 'pinned': _B, 'private': _B},
+    'note': {'title': _S, 'text': _S, 'pinned': _B, 'private': _B, 'watch': _B},
     'stage': {'label': _S, 'type': _S, 'order': _N, 'probability': _N},
 }
 REQUIRED = {'contact': 'name', 'organization': 'name', 'deal': 'title', 'task': 'title', 'note': 'text', 'stage': 'label'}
@@ -50,12 +60,18 @@ CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, space TEXT NOT NULL, kin
     created REAL NOT NULL, updated REAL NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS records_by_kind ON records(space, kind, deleted, updated);
 CREATE TABLE IF NOT EXISTS grants(id TEXT PRIMARY KEY, space TEXT NOT NULL, user_id TEXT NOT NULL,
-    session TEXT NOT NULL, access TEXT NOT NULL, label TEXT, created REAL NOT NULL, last_used REAL,
-    revoked REAL);
+    session TEXT NOT NULL, access TEXT NOT NULL, watch INTEGER NOT NULL DEFAULT 0, capture INTEGER NOT NULL DEFAULT 0,
+    label TEXT, created REAL NOT NULL, last_used REAL, revoked REAL);
 CREATE UNIQUE INDEX IF NOT EXISTS grants_live ON grants(space, user_id, session) WHERE revoked IS NULL;
 CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY, space TEXT NOT NULL, user_id TEXT NOT NULL,
     session TEXT NOT NULL, grant_id TEXT NOT NULL, payload TEXT, created REAL NOT NULL, expires REAL NOT NULL,
     used REAL);
+CREATE TABLE IF NOT EXISTS captures(id TEXT PRIMARY KEY, space TEXT NOT NULL, user_id TEXT NOT NULL,
+    grant_id TEXT NOT NULL, key TEXT NOT NULL, thread TEXT NOT NULL, kind TEXT NOT NULL, channel TEXT NOT NULL,
+    status TEXT NOT NULL, resolution TEXT, reason TEXT, contact TEXT, deal TEXT, note TEXT, made_contact TEXT,
+    made_deal TEXT, filled TEXT, products TEXT, candidates TEXT, rule_id TEXT, rule_label TEXT, payload TEXT,
+    versions TEXT, created REAL NOT NULL, resolved REAL, UNIQUE(space, grant_id, key));
+CREATE INDEX IF NOT EXISTS captures_thread ON captures(space, thread);
 CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY AUTOINCREMENT, space TEXT NOT NULL, user_id TEXT,
     action TEXT NOT NULL, target TEXT, detail TEXT, at REAL NOT NULL);
 '''
@@ -64,6 +80,51 @@ CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY AUTOINCREMENT, space TEXT 
 def session_key(session):
     """Sessions are stored hashed: the database never holds a usable session secret."""
     return hashlib.sha256(str(session).encode('utf-8')).hexdigest()
+
+
+def handle_key(handle):
+    """One form per account: folded, lower case, no leading '@', no query or trailing '/'; a known profile link gives
+    its user name. `@lucas_demo`, `lucas_demo`, `https://t.me/lucas_demo` and `LUCAS_DEMO` are the same account."""
+    text = fold(handle).lower()
+    if '://' in text or re.match(r'(www\.)?[a-z0-9-]+\.[a-z]{2,}/', text):
+        parts = urlsplit(text if '://' in text else 'https://' + text)
+        host, path = parts.netloc.removeprefix('www.').removeprefix('m.'), [p for p in parts.path.split('/') if p]
+        if host == 'facebook.com' and path[:1] == ['profile.php']:
+            return (parse_qs(parts.query).get('id') or [''])[0]
+        if host in ('instagram.com', 'tiktok.com', 't.me', 'telegram.me', 'facebook.com', 'x.com', 'twitter.com',
+                    'threads.net') and path:
+            text = path[0]
+        elif host in ('xiaohongshu.com', 'douyin.com') and path[:1] == ['user'] and len(path) > 1:
+            text = path[-1]
+        else:
+            text = host + '/' + '/'.join(path)
+    return text.split('?')[0].split('#')[0].rstrip('/').removeprefix('@')
+
+
+def whatsapp_phone(handle):
+    """wa.me/<number> and api.whatsapp.com/send?phone=<number> are phone numbers."""
+    text = fold(handle).lower()
+    match = re.search(r'(?:wa\.me/|whatsapp\.com/send\?phone=)\+?([0-9]{5,})', text)
+    return '+' + match.group(1) if match else ''
+
+
+def phone_key(phone):
+    number = digits(phone)
+    return number if len(number) >= 5 else ''
+
+
+def same_phone(a, b):
+    """Equal digits, or one is the other with a country prefix of up to three digits (at least nine digits shared)."""
+    a, b = phone_key(a), phone_key(b)
+    if not a or not b:
+        return False
+    short, long = sorted((a, b), key=len)
+    return short == long or len(short) >= 9 and len(long) - len(short) <= 3 and long.endswith(short)
+
+
+def email_key(email):
+    text = fold(email).lower()
+    return text if '@' in text else ''
 
 
 def display(kind, body):
@@ -99,6 +160,22 @@ def clean(kind, body):
         elif kind_of == _B:
             if not isinstance(value, bool):
                 raise bad()
+        elif kind_of == _I:
+            if not isinstance(value, list) or len(value) > MAX_LIST:
+                raise bad()
+            items = []
+            for item in value:
+                if not isinstance(item, dict) or not set(item) <= {'channel', 'handle', 'name'} or \
+                        item.get('channel') not in CHANNELS or \
+                        not all(isinstance(item.get(k, ''), str) and len(item.get(k, '')) <= MAX_STRING
+                                for k in ('handle', 'name')):
+                    raise bad()
+                entry = {'channel': item['channel']} | {k: fold(item[k]) for k in ('handle', 'name') if fold(item.get(k))}
+                if len(entry) > 1:
+                    items.append(entry)
+            if not items:
+                continue
+            value = items
         elif kind_of == _L:
             if not isinstance(value, list) or len(value) > MAX_LIST or \
                     not all(isinstance(item, str) and len(item) <= MAX_STRING for item in value):
@@ -163,26 +240,58 @@ class Crm:
         with self.store.db() as db:
             db.execute('UPDATE spaces SET status=? WHERE id=?', (status, space))
 
-    def connect(self, who, session, space, access, label=None):
-        """Create or change this session's grant: `read` or `write`. A viewer cannot ask for `write`."""
-        if access not in ('read', 'write'):
+    def settings(self, row):
+        return SETTINGS | json.loads(row['settings'] or '{}')
+
+    def set_settings(self, who, space, changes):
+        """Workspace switches; only members holding `settings` may change them."""
+        if not isinstance(changes, dict) or not set(changes) <= set(SETTINGS):
+            raise bad()
+        for key, value in changes.items():
+            if (key == 'watchNotesDefault' and value not in ('marked', 'all')) or \
+                    (key != 'watchNotesDefault' and not isinstance(value, bool)):
+                raise bad()
+        with self.store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = self._member(db, space, who)
+            self._allow(row, 'settings')
+            merged = self.settings(row) | changes
+            db.execute('UPDATE spaces SET settings=? WHERE id=?', (json.dumps(merged), space))
+            self._log(db, row, who['id'], 'settings.update', None, keys=sorted(changes))
+            db.commit()
+        return merged
+
+    def connect(self, who, session, space, access, label=None, watch=False, capture=False):
+        """Create or change this session's grant: `read` or `write`, plus the auto-watch flags `watch` (look people
+        up) and `capture` (record people). A viewer cannot ask for `write`; the watch flags need the workspace
+        switches on, and `capture` needs contact·create."""
+        if access not in ('read', 'write') or not isinstance(watch, bool) or not isinstance(capture, bool):
             raise bad()
         with self.store.db() as db:
             db.execute('BEGIN IMMEDIATE')
             row = self._member(db, space, who)
             if access == 'write' and P.effective_access(row['perms'], 'write') != 'write':
                 raise bad('crm_forbidden', 403)
+            settings = self.settings(row)
+            if watch and not settings['watchAccess']:
+                raise bad('crm_watch_disabled', 403)
+            if capture and not settings['watchCapture']:
+                raise bad('crm_capture_disabled', 403)
+            if capture and not P.allows(row['perms'], 'create:contact'):
+                raise bad('crm_forbidden', 403)
             key = session_key(session)
             found = db.execute('SELECT id FROM grants WHERE space=? AND user_id=? AND session=? AND revoked IS NULL',
                                (space, who['id'], key)).fetchone()
             if found:
                 grant = found['id']
-                db.execute('UPDATE grants SET access=?, label=? WHERE id=?', (access, label, grant))
+                db.execute('UPDATE grants SET access=?, label=?, watch=?, capture=? WHERE id=?',
+                           (access, label, int(watch), int(capture), grant))
             else:
                 grant = str(uuid.uuid4())
-                db.execute('INSERT INTO grants(id,space,user_id,session,access,label,created) VALUES(?,?,?,?,?,?,?)',
-                           (grant, space, who['id'], key, access, label, self.clock()))
-            self._log(db, row, who['id'], 'grant.set', grant, access=access)
+                db.execute('INSERT INTO grants(id,space,user_id,session,access,label,watch,capture,created) '
+                           'VALUES(?,?,?,?,?,?,?,?,?)',
+                           (grant, space, who['id'], key, access, label, int(watch), int(capture), self.clock()))
+            self._log(db, row, who['id'], 'grant.set', grant, access=access, watch=watch, capture=capture)
             db.commit()
         return grant
 

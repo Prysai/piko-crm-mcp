@@ -1,0 +1,3 @@
+{"conversation": "tg:wang", "channel": "telegram", "handle": "@fangwang", "name": "Fang Wang", "messages": [{"id": "m1", "from": "them", "text": "Hi, how much is the green tea gift box?", "at": 1800000000}]}
+{"conversation": "tg:new", "channel": "telegram", "handle": "@newbuyer", "name": "Ming", "messages": [{"id": "m2", "from": "them", "text": "When do orders ship? My phone is +86 139 0000 1111", "at": 1800000100}]}
+{"conversation": "tg:code", "channel": "telegram", "handle": "@someone", "messages": [{"id": "m3", "from": "them", "text": "My verification code is 482913, please help", "at": 1800000200}]}

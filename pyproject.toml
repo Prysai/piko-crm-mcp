@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "piko-crm-mcp"
-version = "0.1.0"
-description = "Grant-gated CRM tools for AI agents over MCP: every write is dry-run, explained in plain words, and confirmed by a person."
+version = "0.2.0"
+description = "CRM + MCP + auto-watch: agents answer your inbox and keep your CRM current, with every write dry-run, explained and approved by a person."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
 authors = [{ name = "Prysai" }]
-keywords = ["mcp", "model-context-protocol", "crm", "ai-agents", "human-in-the-loop", "llm-tools"]
+keywords = ["auto-reply", "inbox", "mcp", "model-context-protocol", "crm", "ai-agents", "human-in-the-loop", "llm-tools"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Operating System :: OS Independent",
