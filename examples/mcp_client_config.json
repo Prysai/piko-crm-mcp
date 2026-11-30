@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "piko-crm": {
+      "command": "piko-crm",
+      "args": [
+        "serve",
+        "--db", "/absolute/path/to/demo.db",
+        "--workspace", "<workspace id printed by `piko-crm demo`>",
+        "--user", "me",
+        "--session", "demo"
+      ]
+    }
+  }
+}

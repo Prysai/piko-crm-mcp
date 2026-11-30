@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "piko-crm-mcp"
+version = "0.1.0"
+description = "Grant-gated CRM tools for AI agents over MCP: every write is dry-run, explained in plain words, and confirmed by a person."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [{ name = "Prysai" }]
+keywords = ["mcp", "model-context-protocol", "crm", "ai-agents", "human-in-the-loop", "llm-tools"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Software Development :: Libraries",
+]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+piko-crm = "piko_crm_mcp.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
