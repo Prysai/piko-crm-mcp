@@ -3,6 +3,15 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/); until 1.0,
 minor versions may change the Python API (the CLI and the MCP tool names stay stable where possible).
 
+## [Unreleased]
+
+### Fixed
+- Quick start: clone the repository (the auto-watch demo reads `examples/`), with the real repository URL.
+- `piko-crm watch` and `cancel` print a short message instead of a traceback for a missing or invalid file.
+
+### Docs
+- `paper/README.md` lists where the paper's v1.0 text differs from the code; the code is authoritative.
+
 ## [0.3.0] - 2026-12-01
 
 Full delegation, as specified in appendix A of *Delegation Without Approval* (DOI 10.5281/zenodo.24729210).
@@ -37,6 +46,7 @@ The version the paper's experiments ran against.
 ### Added
 - Per-session grants, dry-run-then-confirm writes with plain-words reviews, the stdio MCP server, the reference CRM.
 
+[Unreleased]: https://github.com/Prysai/piko-crm-mcp/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Prysai/piko-crm-mcp/releases/tag/v0.1.0
