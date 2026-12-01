@@ -46,11 +46,12 @@
 ## 快速开始
 
 ```bash
-pip install git+https://github.com/<owner>/piko-crm-mcp
+git clone https://github.com/Prysai/piko-crm-mcp && cd piko-crm-mcp
+pip install .
 piko-crm demo --db ~/piko-crm-demo.db
 ```
 
-`demo` 会建一个示例工作区，打开值守开关，并建两条连接：`demo`（需要人批准写入的 Agent）和 `watcher`（自动值守，可查询和整理），然后打印要运行的命令。
+请在克隆下来的目录里运行，值守演示要读取 `examples/` 里的收件箱和规则。`demo` 会建一个示例工作区，打开值守开关，并建两条连接：`demo`（需要人批准写入的 Agent）和 `watcher`（自动值守，可查询和整理），然后打印要运行的命令。
 
 * **接 MCP 客户端**：把打印出的 `serve` 命令填进客户端的服务器列表（参见 [`examples/mcp_client_config.json`](examples/mcp_client_config.json)）。
 * **试自动值守**：运行打印出的 `watch` 命令，它读取 [`examples/inbox.jsonl`](examples/inbox.jsonl)，按 [`examples/rule.json`](examples/rule.json) 起草回复（默认只起草）。加 `--send` 才会发送并写入 CRM，之后用 `piko-crm captures`、`resolve`、`undo` 查看、处理和撤销。

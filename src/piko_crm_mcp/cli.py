@@ -18,6 +18,14 @@ def _who(args):
     return {'id': args.user}
 
 
+def _rule(path):
+    with open(path, encoding='utf-8') as handle:
+        try:
+            return Rule(**json.load(handle))
+        except (ValueError, TypeError) as error:
+            raise SystemExit(f'piko-crm: invalid rule file {path}: {error}') from None
+
+
 def _common(parser, session=True):
     parser.add_argument('--db', required=True, help='SQLite file')
     parser.add_argument('--workspace', required=True)
@@ -178,8 +186,7 @@ def main(argv=None):
             digest = Delegation(gateway).digest(_who(args), args.workspace, time.time() - int(args.since[:-1]) * unit)
             print(json.dumps(digest, ensure_ascii=False, indent=1) if args.format == 'json' else digest_markdown(digest))
         elif args.command == 'cancel':
-            with open(args.rule, encoding='utf-8') as handle:
-                rule = Rule(**json.load(handle))
+            rule = _rule(args.rule)
             cancelled = AutoWatch(crm.store, rule, None, None).cancel(args.held)
             print(json.dumps({'cancelled': cancelled}))
             if not cancelled:
@@ -197,8 +204,7 @@ def main(argv=None):
         elif args.command == 'resolve':
             print(json.dumps(Watch(crm).resolve(_who(args), args.workspace, args.capture, args.action, args.contact)))
         elif args.command == 'watch':
-            with open(args.rule, encoding='utf-8') as handle:
-                rule = Rule(**json.load(handle))
+            rule = _rule(args.rule)
             responder = CommandResponder(shlex.split(args.responder)) if args.responder else KnowledgeResponder()
             loop = AutoWatch(crm.store, rule, JsonlInbox(args.inbox, args.outbox), responder,
                              CrmLink(gateway, _who(args), args.session, args.workspace), send=args.send,
@@ -222,6 +228,10 @@ def main(argv=None):
     except ToolError as error:
         print(json.dumps({'error': error.as_dict()}), file=sys.stderr)
         sys.exit(1)
+    except FileNotFoundError as error:
+        print(f'piko-crm: file not found: {error.filename} (run the demo commands from the repository clone)',
+              file=sys.stderr)
+        sys.exit(2)
 
 
 if __name__ == '__main__':

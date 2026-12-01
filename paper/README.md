@@ -44,6 +44,21 @@ fatigued confirmation leaked 131 irreversible failures per 1,000 actions at 6.40
 The paper's experiments ran against v0.2.0 of this repository (tag `v0.2.0`, 62 tests). Appendix A (the full
 delegation mode) is implemented from v0.3.0.
 
+
+## Paper v1.0 and the code
+
+Where the paper (v1.0 on Zenodo) and this repository differ, **the code is authoritative**; a corrected paper revision
+is in preparation.
+
+| Paper v1.0 says | The code does |
+| --- | --- |
+| 30 replies an hour *per session* | 30 replies an hour **per watch rule** (`Rule.replies_per_hour`, at most 120), plus a 20 s gap per conversation |
+| `--hold-seconds` is a `connect` option | The send hold belongs to the auto-watch loop: `piko-crm watch --hold-seconds 180`. `connect` takes `--max-writes-hour`, `--burst-max`, `--burst-window`, `--freeze`, `--deal-delta-pct`, `--deal-delta-abs` |
+| Held replies live in `delegated_ops` and `undo-op` cancels them | Held replies live in the auto-watch outbox (`watch_outbox`); a person cancels one with `piko-crm cancel --db … --rule … <id>`. `undo-op` reverses one committed CRM write |
+| One click in the digest restores everything | The digest lists one `undo-op` command per write; each undoes one operation |
+| Delete and bulk tools are parked for a person | There are no delete or bulk tools at all; red lines are stage moves, large deal value changes, secrets and injection markers |
+| The checks run in `Gateway.prepare` | They run in `Delegation.execute` (`delegation.py`); `prepare` stays the confirm-mode path |
+| A session freezes "after 4 writes in 120 s" | Four writes in 120 s are allowed; the fifth is held and freezes the session for 15 minutes |
 ## Cite
 
 ```bibtex

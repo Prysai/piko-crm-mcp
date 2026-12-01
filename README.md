@@ -52,12 +52,14 @@ See [SECURITY.md](SECURITY.md) for the threat model and how to report a problem.
 ## Quick start
 
 ```bash
-pip install git+https://github.com/<owner>/piko-crm-mcp
+git clone https://github.com/Prysai/piko-crm-mcp && cd piko-crm-mcp
+pip install .
 piko-crm demo --db ~/piko-crm-demo.db
 ```
 
-`demo` creates a sample workspace with auto-watch enabled and two connections: `demo` (an agent with confirmed writes)
-and `watcher` (auto-watch with lookup and capture). It prints the commands to run.
+Run the commands from the clone: the auto-watch demo reads its inbox and rule from `examples/`. `demo` creates a
+sample workspace with auto-watch enabled and two connections: `demo` (an agent with confirmed writes) and `watcher`
+(auto-watch with lookup and capture). It prints the commands to run.
 
 **Connect an agent over MCP.** Add the printed `serve` command to your MCP client's server list
 (see [`examples/mcp_client_config.json`](examples/mcp_client_config.json)), then ask: *"Which deals are open? Add a task
