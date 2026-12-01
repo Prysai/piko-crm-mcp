@@ -18,7 +18,7 @@ body{width:1280px;height:540px;padding:48px 64px}
  <div class="card"><div class="badge">Default</div><h3>Confirm every write</h3><div class="sub">--mode confirm</div>
   <div class="flow">
    <div class="step"><span class="n">1</span>Agent proposes a write</div>
-   <div class="step"><span class="n">2</span>Server runs it for real in a SAVEPOINT, rolls back — failures surface now</div>
+   <div class="step"><span class="n">2</span>Server runs it for real in a SAVEPOINT, rolls back, so failures surface now</div>
    <div class="step"><span class="n">3</span>You see one sentence and a field-by-field diff</div>
    <div class="step"><span class="n">4</span>Accept → re-checked and applied once (10 min, this session only)</div>
   </div></div>
@@ -27,6 +27,6 @@ body{width:1280px;height:540px;padding:48px 64px}
    <div class="p"><b>1 · Undo</b><span>Before/after snapshot per write. undo-op restores field by field and keeps your later edits.</span></div>
    <div class="p"><b>2 · Small blast radius</b><span>One record per call, 15 writes/hour, &gt;4 in 120 s freezes the session for 15 min.</span></div>
    <div class="p"><b>3 · Red lines to a person</b><span>Stage moves, value changes &gt;20 % or &gt;1,000, secrets, injection markers.</span></div>
-   <div class="p"><b>4 · Daily digest</b><span>What ran, what waits, what was undone — each with its command.</span></div>
+   <div class="p"><b>4 · Daily digest</b><span>What ran, what waits, what was undone, each with its command.</span></div>
   </div></div>
 </div></body></html>

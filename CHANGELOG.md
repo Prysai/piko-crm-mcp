@@ -3,7 +3,7 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/); until 1.0,
 minor versions may change the Python API (the CLI and the MCP tool names stay stable where possible).
 
-## [0.3.0] — 2026-12-01
+## [0.3.0] - 2026-12-01
 
 Full delegation, as specified in appendix A of *Delegation Without Approval* (DOI 10.5281/zenodo.24729210).
 
@@ -21,7 +21,7 @@ Full delegation, as specified in appendix A of *Delegation Without Approval* (DO
 - Existing databases gain the new columns on open.
 - Project: paper page, citation file, contribution guide, issue templates, README images and their sources.
 
-## [0.2.0] — 2026-11-30
+## [0.2.0] - 2026-11-30
 
 The version the paper's experiments ran against.
 
@@ -32,7 +32,7 @@ The version the paper's experiments ran against.
 - MCP hardening: clients without elicitation see no write tools unless `--cli-approval`; malformed and oversized input;
   no internal details in errors.
 
-## [0.1.0] — 2026-11-30
+## [0.1.0] - 2026-11-30
 
 ### Added
 - Per-session grants, dry-run-then-confirm writes with plain-words reviews, the stdio MCP server, the reference CRM.

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "piko-crm-mcp"
 version = "0.3.0"
-description = "CRM + MCP + auto-watch: agents answer your inbox and keep your CRM current, with every write dry-run, explained and approved by a person."
+description = "CRM + MCP + auto-watch: let an AI agent answer your inbox and keep your CRM current, with each write either approved by a person or made reversible."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"

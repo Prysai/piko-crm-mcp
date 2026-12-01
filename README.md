@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/banner.png" alt="piko-crm-mcp — CRM + MCP + auto-watch" width="100%"></p>
+<p align="center"><img src="docs/assets/banner.png" alt="piko-crm-mcp: CRM + MCP + auto-watch" width="100%"></p>
 
 <p align="center">
 <a href="https://github.com/Prysai/piko-crm-mcp/actions/workflows/test.yml"><img alt="tests" src="https://github.com/Prysai/piko-crm-mcp/actions/workflows/test.yml/badge.svg"></a>
@@ -8,17 +8,17 @@
 <a href="https://doi.org/10.5281/zenodo.24729210"><img alt="Paper DOI" src="https://zenodo.org/badge/DOI/10.5281/zenodo.24729210.svg"></a>
 </p>
 
-<p align="center"><b>Let an AI agent answer your inbox and keep your CRM up to date — without ever letting it act behind your back.</b><br>
+<p align="center"><b>Let an AI agent answer your inbox and keep your CRM up to date, without letting it act behind your back.</b><br>
 <a href="#quick-start">Quick start</a> · <a href="#safety-model">Safety model</a> · <a href="#full-delegation">Full delegation</a> · <a href="paper/">Paper</a> · <a href="README.zh-CN.md">中文</a></p>
 
-Three parts that close one loop:
+The project has three parts, and together they form one loop:
 
-* **CRM** — a small SQLite reference CRM: workspaces, roles, contacts with channel accounts, organizations, deals in
+* **CRM**: a small SQLite reference CRM: workspaces, roles, contacts with channel accounts, organizations, deals in
   stages, tasks, notes (private or marked for auto-watch).
-* **MCP** — a standard Model Context Protocol server (stdio, no dependencies). Every agent connection has its own grant.
-  Writes are dry-run, explained in plain words and approved by a person — or, if you opt in, run on their own with
+* **MCP**: a standard Model Context Protocol server (stdio, no dependencies). Every agent connection has its own grant.
+  Writes are dry-run, explained in plain words and approved by a person. If you opt in, they run on their own, with
   undo, limits and red lines.
-* **Auto-watch** — a channel- and model-agnostic loop that reads new messages, looks the person up in CRM, drafts a
+* **Auto-watch**: a channel- and model-agnostic loop that reads new messages, looks the person up in CRM, drafts a
   reply strictly from the owner's written rules, and records the person back into CRM.
 
 <p align="center"><img src="docs/assets/loop.png" alt="The loop: inbox → auto-watch ⇄ CRM ⇄ MCP agents, a person decides the exceptions" width="100%"></p>
@@ -30,7 +30,7 @@ Piko's apps, accounts and hosted service are not part of it.
 
 ## Safety model
 
-The point of this project is what an agent **cannot** do.
+Most of this project is about what an agent **cannot** do.
 
 | | Guarantee | Where |
 | --- | --- | --- |
@@ -59,11 +59,11 @@ piko-crm demo --db ~/piko-crm-demo.db
 `demo` creates a sample workspace with auto-watch enabled and two connections: `demo` (an agent with confirmed writes)
 and `watcher` (auto-watch with lookup and capture). It prints the commands to run.
 
-**Connect an agent over MCP** — add the printed `serve` command to your MCP client's server list
+**Connect an agent over MCP.** Add the printed `serve` command to your MCP client's server list
 (see [`examples/mcp_client_config.json`](examples/mcp_client_config.json)), then ask: *"Which deals are open? Add a task
 to call Fang Wang back on Friday."* The task is only written after you accept the approval the client shows you.
 
-**Try auto-watch** — run the printed `watch` command. It reads [`examples/inbox.jsonl`](examples/inbox.jsonl), answers
+**Try auto-watch.** Run the printed `watch` command. It reads [`examples/inbox.jsonl`](examples/inbox.jsonl), answers
 from [`examples/rule.json`](examples/rule.json) with a knowledge-only demo responder, and prints drafts (dry run).
 Add `--send` to send and record into CRM, and `--hold-seconds 180` to keep a window to take replies back.
 
@@ -81,8 +81,8 @@ piko-crm undo     --db … --workspace … --user me <id>
 
 <p align="center"><img src="docs/assets/modes.png" alt="Confirm every write (default) versus reversible full delegation (opt-in)" width="100%"></p>
 
-Confirmation is the default. When you trust an agent with routine work, switch *that one connection* to full delegation
-— the four mechanisms of the paper's appendix A come with it:
+Confirmation is the default. When you trust an agent with routine work, switch *that one connection* to full delegation.
+This turns on the four mechanisms from appendix A of the paper:
 
 ```bash
 piko-crm connect --db … --workspace … --user me --session assistant --access write --mode delegated \
@@ -93,7 +93,7 @@ piko-crm undo-op --db … --workspace … --user me <opID>            # restores
 piko-crm confirm --db … --workspace … --user me --session assistant <operationID>   # approve a held red-line write
 ```
 
-Over MCP the delegated connection simply sees its write tools work; a red-line write comes back as `pending` (or, if the
+Over MCP, write tools on a delegated connection run directly. A red-line write comes back as `pending` (or, if the
 client supports elicitation, is put in front of you right away). `piko-crm disconnect` stops delegation at once and
 cancels everything waiting.
 
@@ -173,7 +173,7 @@ and its appendix A is implemented from `v0.3.0`. The paper builds on
 - A small web view for the daily digest and pending decisions.
 - Packaging on PyPI.
 
-Ideas and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Ideas and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License and trademarks
 
