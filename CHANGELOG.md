@@ -1,0 +1,42 @@
+# Changelog
+
+All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/); until 1.0,
+minor versions may change the Python API (the CLI and the MCP tool names stay stable where possible).
+
+## [0.3.0] — 2026-12-01
+
+Full delegation, as specified in appendix A of *Delegation Without Approval* (DOI 10.5281/zenodo.24729210).
+
+### Added
+- `connect --mode delegated`: ordinary single-record writes run without a per-write approval. Confirmation stays the
+  default; delegation needs a write grant and is opt-in per connection.
+- `delegated_ops` before/after snapshots and `piko-crm undo-op`, restoring field by field and keeping a person's later
+  edits.
+- Limits: 15 writes an hour, more than 4 in 120 s freezes the session for 15 minutes (all configurable per connection).
+- Red lines held for a person for seven days: stage moves, deal value changes beyond 20 % or 1,000, secrets in the
+  arguments, prompt-block markers.
+- `piko-crm digest` (Markdown or JSON).
+- Auto-watch hold window (`watch --hold-seconds`): replies wait, are re-checked for secrets and for prices that the
+  knowledge and CRM facts do not contain, and can be cancelled with `piko-crm cancel`. Captures wait for dispatch.
+- Existing databases gain the new columns on open.
+- Project: paper page, citation file, contribution guide, issue templates, README images and their sources.
+
+## [0.2.0] — 2026-11-30
+
+The version the paper's experiments ran against.
+
+### Added
+- Auto-watch: `crm.watch_lookup` (account → phone → e-mail, facts only) and `crm.watch_capture` (adds only, never
+  edits, undoable, pending for a person when unsure), and a channel- and model-agnostic reference loop.
+- Safety floor for card numbers, ID numbers and codes.
+- MCP hardening: clients without elicitation see no write tools unless `--cli-approval`; malformed and oversized input;
+  no internal details in errors.
+
+## [0.1.0] — 2026-11-30
+
+### Added
+- Per-session grants, dry-run-then-confirm writes with plain-words reviews, the stdio MCP server, the reference CRM.
+
+[0.3.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Prysai/piko-crm-mcp/releases/tag/v0.1.0

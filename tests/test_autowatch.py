@@ -178,3 +178,58 @@ def test_bundled_knowledge_responder(env):
     inbox.add('c1', 'when do you ship?', 'm1')
     loop.run_once()
     assert inbox.sent == [('c1', 'We ship on Mondays.')]
+
+
+def held_watcher(env, draft, **rule):
+    loop, inbox, responder, handoffs = watcher(env, draft, **rule)
+    loop.hold_seconds = 180
+    return loop, inbox
+
+
+def test_held_reply_goes_out_after_the_window(env):
+    loop, inbox = held_watcher(env, REPLY)
+    inbox.add('c1', 'How much is green tea?', 'm1')
+    assert loop.run_once() == ['held'] and inbox.sent == []
+    env['clock'].now += 181
+    loop.run_once()
+    assert inbox.sent == [('c1', 'Green tea is 12 USD a box.')]
+
+
+def test_held_reply_with_an_unknown_price_is_cancelled(env):
+    loop, inbox = held_watcher(env, {'reply': 'Green tea is 9 USD a box.', 'handoff': False})
+    inbox.add('c1', 'How much is green tea?', 'm1')
+    loop.run_once()
+    env['clock'].now += 181
+    assert loop.flush() == ['cancelled'] and inbox.sent == []
+
+
+def test_a_person_can_cancel_a_held_reply(env):
+    events = []
+    loop, inbox = held_watcher(env, REPLY)
+    loop.log = events.append
+    inbox.add('c1', 'hi', 'm1')
+    loop.run_once()
+    held = next(e['held'] for e in events if 'held' in e)
+    assert loop.cancel(held) is True and loop.cancel(held) is False
+    env['clock'].now += 181
+    assert loop.flush() == [] and inbox.sent == []
+
+
+def test_held_replies_count_towards_the_hourly_limit(env):
+    loop, inbox = held_watcher(env, REPLY, replies_per_hour=1)
+    inbox.add('c1', 'hi', 'm1')
+    inbox.add('c2', 'hi', 'm2')
+    assert loop.run_once() == ['held', 'deferred']
+
+
+def test_capture_waits_for_dispatch(env):
+    draft = REPLY | {'crm': {'record': True, 'kind': 'contact', 'name': 'Held Person', 'evidence': ['hello there']}}
+    loop, inbox = held_watcher(env, draft, capture=True)
+    events = []
+    loop.log = events.append
+    inbox.add('c5', 'hello there', 'm1', handle='held_p')
+    loop.run_once()
+    assert env['link'].lookup({'channel': 'telegram', 'handle': 'held_p'})['match'] is None
+    env['clock'].now += 181
+    loop.run_once()
+    assert env['link'].lookup({'channel': 'telegram', 'handle': 'held_p'})['profile']['name'] == 'Held Person'

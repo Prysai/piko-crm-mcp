@@ -10,6 +10,7 @@ from .errors import ToolError
 from .gateway import Gateway
 from .mcp_server import Server
 from .watch import Watch
+from .delegation import Delegation, digest_markdown
 from .autowatch import AutoWatch, CommandResponder, CrmLink, JsonlInbox, KnowledgeResponder, Rule
 
 
@@ -67,6 +68,29 @@ def main(argv=None):
     p.add_argument('--label', default=None)
     p.add_argument('--watch', action='store_true', help='auto-watch may look people up (workspace watchAccess too)')
     p.add_argument('--capture', action='store_true', help='auto-watch may record people (workspace watchCapture too)')
+    p.add_argument('--mode', choices=('confirm', 'delegated'), default='confirm',
+                   help='confirm (default): a person approves every write. delegated: ordinary writes run at once '
+                        'with undo snapshots, limits and red lines (see the paper, appendix A)')
+    p.add_argument('--max-writes-hour', type=int)
+    p.add_argument('--burst-max', type=int)
+    p.add_argument('--burst-window', type=int)
+    p.add_argument('--freeze', type=int, help='seconds a session stays frozen after a burst')
+    p.add_argument('--deal-delta-pct', type=float)
+    p.add_argument('--deal-delta-abs', type=float)
+
+    p = commands.add_parser('undo-op', help='Undo one delegated write (field by field; your later edits stay)')
+    _common(p, session=False)
+    p.add_argument('op')
+
+    p = commands.add_parser('digest', help='What ran automatically, what waits for you, what auto-watch did')
+    _common(p, session=False)
+    p.add_argument('--since', default='24h', help='e.g. 24h, 7d, 90m')
+    p.add_argument('--format', choices=('markdown', 'json'), default='markdown')
+
+    p = commands.add_parser('cancel', help='Cancel a held auto-watch reply before it is sent')
+    p.add_argument('--db', required=True)
+    p.add_argument('--rule', required=True, help='The rule JSON file the watch runs with')
+    p.add_argument('held')
 
     p = commands.add_parser('settings', help='Show or change workspace switches (owner/admin)')
     _common(p, session=False)
@@ -98,6 +122,8 @@ def main(argv=None):
     p.add_argument('--send', action='store_true', help='Actually send. Without it, replies are only drafted (dry run)')
     p.add_argument('--once', action='store_true')
     p.add_argument('--every', type=float, default=10.0)
+    p.add_argument('--hold-seconds', type=float, default=0,
+                   help='Hold each reply this long, re-check it, then send (cancel with `piko-crm cancel`)')
 
     p = commands.add_parser('disconnect', help="Revoke a session's grant and drop its pending operations")
     _common(p)
@@ -139,7 +165,25 @@ def main(argv=None):
                 crm._allow(crm._member(db, args.workspace, _who(args)), 'members')
             crm.add_member(args.workspace, args.member, args.role, args.name)
         elif args.command == 'connect':
-            print(crm.connect(_who(args), args.session, args.workspace, args.access, args.label, args.watch, args.capture))
+            limits = {key: getattr(args, key) for key in ('max_writes_hour', 'burst_max', 'burst_window', 'freeze',
+                                                          'deal_delta_pct', 'deal_delta_abs') if getattr(args, key) is not None}
+            print(crm.connect(_who(args), args.session, args.workspace, args.access, args.label, args.watch, args.capture,
+                              args.mode, limits))
+        elif args.command == 'undo-op':
+            print(json.dumps(Delegation(gateway).undo_op(_who(args), args.workspace, args.op), indent=1))
+        elif args.command == 'digest':
+            unit = {'m': 60, 'h': 3600, 'd': 86400}.get(args.since[-1:])
+            if not unit or not args.since[:-1].isdigit():
+                parser.error('--since takes a number and m, h or d, e.g. 24h')
+            digest = Delegation(gateway).digest(_who(args), args.workspace, time.time() - int(args.since[:-1]) * unit)
+            print(json.dumps(digest, ensure_ascii=False, indent=1) if args.format == 'json' else digest_markdown(digest))
+        elif args.command == 'cancel':
+            with open(args.rule, encoding='utf-8') as handle:
+                rule = Rule(**json.load(handle))
+            cancelled = AutoWatch(crm.store, rule, None, None).cancel(args.held)
+            print(json.dumps({'cancelled': cancelled}))
+            if not cancelled:
+                sys.exit(1)
         elif args.command == 'settings':
             changes = {key: getattr(args, attr) == 'on' for key, attr in (('watchAccess', 'watch_access'),
                        ('watchCapture', 'watch_capture'), ('nameMatching', 'name_matching')) if getattr(args, attr)}
@@ -160,7 +204,8 @@ def main(argv=None):
                              CrmLink(gateway, _who(args), args.session, args.workspace), send=args.send,
                              log=lambda event: print(json.dumps(event, ensure_ascii=False), flush=True),
                              on_handoff=lambda incoming, reason: print(json.dumps(
-                                 {'handoff': incoming.conversation, 'reason': reason}), file=sys.stderr, flush=True))
+                                 {'handoff': incoming.conversation, 'reason': reason}), file=sys.stderr, flush=True),
+                             hold_seconds=args.hold_seconds)
             loop.run(args.every, 1 if args.once else None)
         elif args.command == 'disconnect':
             crm.disconnect(_who(args), args.session, args.workspace)

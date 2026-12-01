@@ -1,0 +1,16 @@
+name: Feature request
+description: Propose a change
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: {label: The problem, description: "What are you trying to do?"}
+    validations: {required: true}
+  - type: textarea
+    id: proposal
+    attributes: {label: Proposal}
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety
+      description: "Does this let an agent do anything new without a person? If so, how is it limited, undone or shown?"

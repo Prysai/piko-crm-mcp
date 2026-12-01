@@ -61,11 +61,18 @@ CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, space TEXT NOT NULL, kin
 CREATE INDEX IF NOT EXISTS records_by_kind ON records(space, kind, deleted, updated);
 CREATE TABLE IF NOT EXISTS grants(id TEXT PRIMARY KEY, space TEXT NOT NULL, user_id TEXT NOT NULL,
     session TEXT NOT NULL, access TEXT NOT NULL, watch INTEGER NOT NULL DEFAULT 0, capture INTEGER NOT NULL DEFAULT 0,
-    label TEXT, created REAL NOT NULL, last_used REAL, revoked REAL);
+    label TEXT, created REAL NOT NULL, last_used REAL, revoked REAL, mode TEXT NOT NULL DEFAULT 'confirm',
+    limits TEXT, frozen_until REAL);
 CREATE UNIQUE INDEX IF NOT EXISTS grants_live ON grants(space, user_id, session) WHERE revoked IS NULL;
 CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY, space TEXT NOT NULL, user_id TEXT NOT NULL,
     session TEXT NOT NULL, grant_id TEXT NOT NULL, payload TEXT, created REAL NOT NULL, expires REAL NOT NULL,
-    used REAL);
+    used REAL, origin TEXT NOT NULL DEFAULT 'agent');
+CREATE TABLE IF NOT EXISTS delegated_ops(id TEXT PRIMARY KEY, space TEXT NOT NULL, user_id TEXT NOT NULL,
+    session TEXT NOT NULL, grant_id TEXT NOT NULL, tool TEXT NOT NULL, record_kind TEXT, record_id TEXT,
+    before_json TEXT, after_json TEXT, payload_json TEXT, review TEXT, status TEXT NOT NULL, reason TEXT,
+    operation TEXT, created_at REAL NOT NULL, release_at REAL, undone_at REAL, conflicts TEXT);
+CREATE INDEX IF NOT EXISTS delegated_ops_session ON delegated_ops(session, created_at);
+CREATE INDEX IF NOT EXISTS delegated_ops_status ON delegated_ops(status, created_at);
 CREATE TABLE IF NOT EXISTS captures(id TEXT PRIMARY KEY, space TEXT NOT NULL, user_id TEXT NOT NULL,
     grant_id TEXT NOT NULL, key TEXT NOT NULL, thread TEXT NOT NULL, kind TEXT NOT NULL, channel TEXT NOT NULL,
     status TEXT NOT NULL, resolution TEXT, reason TEXT, contact TEXT, deal TEXT, note TEXT, made_contact TEXT,
@@ -191,10 +198,32 @@ def clean(kind, body):
     return out
 
 
+# Columns added after a release: created on old databases at open (tables above have them for new databases).
+MIGRATIONS = (('grants', 'mode', "TEXT NOT NULL DEFAULT 'confirm'"), ('grants', 'limits', 'TEXT'),
+              ('grants', 'frozen_until', 'REAL'), ('operations', 'origin', "TEXT NOT NULL DEFAULT 'agent'"))
+MODES = ('confirm', 'delegated')
+# Full-delegation limits (paper appendix A): writes an hour, at most `burst_max` writes in `burst_window` seconds or
+# the session freezes for `freeze` seconds, and a deal value change beyond `deal_delta_pct` % or `deal_delta_abs`
+# goes to a person.
+LIMITS = {'max_writes_hour': 15, 'burst_max': 4, 'burst_window': 120, 'freeze': 900, 'deal_delta_pct': 20,
+          'deal_delta_abs': 1000}
+LIMIT_RANGES = {'max_writes_hour': (1, 120), 'burst_max': (1, 20), 'burst_window': (10, 3600),
+                'freeze': (60, 86400), 'deal_delta_pct': (0, 100), 'deal_delta_abs': (0, 10_000_000)}
+
+
+def grant_limits(grant):
+    return LIMITS | json.loads(grant['limits'] or '{}')
+
+
 class Store:
     def __init__(self, path):
         self.path = str(path)
         with self.db() as db:
+            for table, column, _ in MIGRATIONS:         # an old table must have its new columns before the indexes
+                if db.execute('SELECT 1 FROM sqlite_master WHERE type=? AND name=?', ('table', table)).fetchone() and \
+                        column not in {r['name'] for r in db.execute(f'PRAGMA table_info({table})')}:
+                    db.execute(f'ALTER TABLE {table} ADD COLUMN {column} ' +
+                               next(d for t, c, d in MIGRATIONS if (t, c) == (table, column)))
             db.executescript(TABLES)
 
     @contextmanager
@@ -261,11 +290,20 @@ class Crm:
             db.commit()
         return merged
 
-    def connect(self, who, session, space, access, label=None, watch=False, capture=False):
+    def connect(self, who, session, space, access, label=None, watch=False, capture=False, mode='confirm', limits=None):
         """Create or change this session's grant: `read` or `write`, plus the auto-watch flags `watch` (look people
         up) and `capture` (record people). A viewer cannot ask for `write`; the watch flags need the workspace
-        switches on, and `capture` needs contact·create."""
-        if access not in ('read', 'write') or not isinstance(watch, bool) or not isinstance(capture, bool):
+        switches on, and `capture` needs contact·create.
+
+        `mode='delegated'` (full delegation, explicit) lets ordinary single-record writes run without a per-write
+        approval, under snapshots, limits and red lines (delegation.py). It needs a write grant."""
+        if access not in ('read', 'write') or not isinstance(watch, bool) or not isinstance(capture, bool) or \
+                mode not in MODES or (mode == 'delegated' and access != 'write'):
+            raise bad()
+        limits = dict(limits or {})
+        if not set(limits) <= set(LIMITS) or not all(
+                type(v) in (int, float) and not isinstance(v, bool) and LIMIT_RANGES[k][0] <= v <= LIMIT_RANGES[k][1]
+                for k, v in limits.items()):
             raise bad()
         with self.store.db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -284,14 +322,15 @@ class Crm:
                                (space, who['id'], key)).fetchone()
             if found:
                 grant = found['id']
-                db.execute('UPDATE grants SET access=?, label=?, watch=?, capture=? WHERE id=?',
-                           (access, label, int(watch), int(capture), grant))
+                db.execute('UPDATE grants SET access=?, label=?, watch=?, capture=?, mode=?, limits=? WHERE id=?',
+                           (access, label, int(watch), int(capture), mode, json.dumps(limits), grant))
             else:
                 grant = str(uuid.uuid4())
-                db.execute('INSERT INTO grants(id,space,user_id,session,access,label,watch,capture,created) '
-                           'VALUES(?,?,?,?,?,?,?,?,?)',
-                           (grant, space, who['id'], key, access, label, int(watch), int(capture), self.clock()))
-            self._log(db, row, who['id'], 'grant.set', grant, access=access, watch=watch, capture=capture)
+                db.execute('INSERT INTO grants(id,space,user_id,session,access,label,watch,capture,mode,limits,created) '
+                           'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                           (grant, space, who['id'], key, access, label, int(watch), int(capture), mode,
+                            json.dumps(limits), self.clock()))
+            self._log(db, row, who['id'], 'grant.set', grant, access=access, watch=watch, capture=capture, mode=mode)
             db.commit()
         return grant
 
@@ -303,6 +342,8 @@ class Crm:
             db.execute('UPDATE grants SET revoked=? WHERE space=? AND user_id=? AND session=? AND revoked IS NULL',
                        (self.clock(), space, who['id'], key))
             db.execute('DELETE FROM operations WHERE space=? AND user_id=? AND session=?', (space, who['id'], key))
+            db.execute("UPDATE delegated_ops SET status='cancelled', reason='disconnected' WHERE space=? AND user_id=? "
+                       "AND session=? AND status IN ('pending','held')", (space, who['id'], key))
             self._log(db, row, who['id'], 'grant.revoke', None)
             db.commit()
 

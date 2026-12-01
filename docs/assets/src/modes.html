@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+body{width:1280px;height:540px;padding:48px 64px}
+.cols{display:grid;grid-template-columns:1fr 1.35fr;gap:28px;margin-top:26px}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:28px}
+.card h3{font-size:28px;font-weight:650}
+.card .sub{font-size:16px;color:var(--muted);margin-top:6px}
+.flow{margin-top:22px;display:flex;flex-direction:column;gap:12px}
+.step{display:flex;gap:12px;align-items:flex-start;font-size:18px;line-height:1.4}
+.n{flex:none;width:28px;height:28px;border-radius:8px;background:#222226;color:#cfcfd4;font-size:15px;display:flex;align-items:center;justify-content:center}
+.pillars{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:22px}
+.p{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:#111113}
+.p b{font-size:18px;display:block}
+.p span{font-size:15.5px;color:var(--muted);line-height:1.45;display:block;margin-top:6px}
+.badge{font-size:13px;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim)}
+</style></head><body>
+<div class="kicker">Two ways to let an agent write</div>
+<div class="cols">
+ <div class="card"><div class="badge">Default</div><h3>Confirm every write</h3><div class="sub">--mode confirm</div>
+  <div class="flow">
+   <div class="step"><span class="n">1</span>Agent proposes a write</div>
+   <div class="step"><span class="n">2</span>Server runs it for real in a SAVEPOINT, rolls back — failures surface now</div>
+   <div class="step"><span class="n">3</span>You see one sentence and a field-by-field diff</div>
+   <div class="step"><span class="n">4</span>Accept → re-checked and applied once (10 min, this session only)</div>
+  </div></div>
+ <div class="card"><div class="badge">Explicit opt-in · paper appendix A</div><h3>Reversible full delegation</h3><div class="sub">--mode delegated</div>
+  <div class="pillars">
+   <div class="p"><b>1 · Undo</b><span>Before/after snapshot per write. undo-op restores field by field and keeps your later edits.</span></div>
+   <div class="p"><b>2 · Small blast radius</b><span>One record per call, 15 writes/hour, &gt;4 in 120 s freezes the session for 15 min.</span></div>
+   <div class="p"><b>3 · Red lines to a person</b><span>Stage moves, value changes &gt;20 % or &gt;1,000, secrets, injection markers.</span></div>
+   <div class="p"><b>4 · Daily digest</b><span>What ran, what waits, what was undone — each with its command.</span></div>
+  </div></div>
+</div></body></html>

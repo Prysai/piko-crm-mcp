@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Prysai/piko-crm-mcp/security/advisories/new
+    about: Please report privately.
+  - name: The paper
+    url: https://doi.org/10.5281/zenodo.24729210
+    about: Delegation Without Approval (Piko Research 2026-03)

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "piko-crm-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "CRM + MCP + auto-watch: agents answer your inbox and keep your CRM current, with every write dry-run, explained and approved by a person."
 readme = "README.md"
 license = "Apache-2.0"
@@ -14,9 +14,17 @@ keywords = ["auto-reply", "inbox", "mcp", "model-context-protocol", "crm", "ai-a
 classifiers = [
   "Programming Language :: Python :: 3",
   "Operating System :: OS Independent",
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
   "Topic :: Software Development :: Libraries",
 ]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Prysai/piko-crm-mcp"
+Paper = "https://doi.org/10.5281/zenodo.24729210"
+Changelog = "https://github.com/Prysai/piko-crm-mcp/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Prysai/piko-crm-mcp/issues"
 
 [project.optional-dependencies]
 test = ["pytest>=7"]

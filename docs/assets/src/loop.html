@@ -1,0 +1,43 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+body{width:1280px;height:640px;padding:48px 64px}
+.kicker{margin-bottom:28px}
+.stage{position:relative;height:520px}
+.box{position:absolute;border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:22px 24px}
+.box h3{font-size:24px;font-weight:650;display:flex;align-items:center;gap:10px}
+.box p{font-size:16.5px;color:var(--muted);margin-top:8px;line-height:1.45}
+.box{height:212px}
+.inbox{left:0;top:10px;width:230px}
+.watch{left:330px;top:10px;width:330px;border-color:#4a3f1a}
+.crm{left:820px;top:10px;width:330px;border-color:#1f4a33}
+.person{left:330px;top:300px;width:330px;border-color:#3a3a40}
+.agent{left:820px;top:300px;width:330px;border-color:#1f3150}
+svg.wires{position:absolute;left:0;top:0;width:1152px;height:520px;overflow:visible}
+.lbl{position:absolute;font-size:14.5px;color:#cfcfd4;background:var(--bg);padding:2px 8px;border-radius:6px}
+.tag{font-size:13px;color:var(--dim);letter-spacing:1.5px;text-transform:uppercase}
+</style></head><body>
+<div class="kicker">The loop · CRM + MCP + auto-watch</div>
+<div class="stage">
+<svg class="wires" viewBox="0 0 1152 520"><defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a8a92"/></marker></defs>
+ <g stroke="#55555c" stroke-width="2" fill="none" marker-end="url(#a)">
+  <path d="M232 85 L324 85"/>
+  <path d="M326 150 L236 150"/>
+  <path d="M662 85 L814 85"/>
+  <path d="M816 150 L666 150"/>
+  <path d="M985 298 L985 228"/>
+  <path d="M818 405 L666 405"/>
+  <path d="M495 224 L495 294"/>
+ </g></svg>
+<div class="box inbox"><div class="tag">Any channel</div><h3>Inbox</h3><p>Messages in, replies out through your adapter.</p></div>
+<div class="box watch"><div class="tag">autowatch.py</div><h3><span class="dot" style="background:var(--warn)"></span>Auto-watch</h3><p>Your written rules first, then fenced data. One message at a time. Secrets → a person. 30 replies/hour. Optional 180 s hold with re-check.</p></div>
+<div class="box crm"><div class="tag">crm.py · watch.py</div><h3><span class="dot" style="background:var(--ok)"></span>CRM</h3><p>Contacts, deals, tasks, notes. Lookups return facts only; captures only add, never edit, and can be undone.</p></div>
+<div class="box agent"><div class="tag">mcp_server.py</div><h3><span class="dot" style="background:#7aa7ff"></span>Any MCP agent</h3><p>Per-session grants. Writes are dry-run and approved — or delegated with undo.</p></div>
+<div class="box person"><div class="tag">You</div><h3>A person decides the rest</h3><p>Approval cards · pending captures · red-line writes · one daily digest with one-step undo.</p></div>
+<div class="lbl" style="left:250px;top:58px">in</div>
+<div class="lbl" style="left:252px;top:158px">reply</div>
+<div class="lbl" style="left:690px;top:58px">watch_lookup</div>
+<div class="lbl" style="left:688px;top:158px">watch_capture</div>
+<div class="lbl" style="left:996px;top:252px">MCP tools</div>
+<div class="lbl" style="left:690px;top:378px">exceptions</div>
+<div class="lbl" style="left:506px;top:248px">hand-off</div>
+</div>
+</div></body></html>

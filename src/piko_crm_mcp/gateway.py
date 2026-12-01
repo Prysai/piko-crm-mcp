@@ -347,8 +347,11 @@ class Gateway:
             db.execute('BEGIN IMMEDIATE')
             row, grant, access = self._gate(db, who, session, space)
             db.commit()
+        delegated = grant['mode'] == 'delegated' and access == 'write'
         return [{'name': name, 'title': say(TITLES[name], lang), 'description': TOOLS[name]['description'],
-                 'write': TOOLS[name]['write'], 'confirm': TOOLS[name]['write'] and not TOOLS[name].get('direct'),
+                 'write': TOOLS[name]['write'],
+                 'confirm': TOOLS[name]['write'] and not TOOLS[name].get('direct') and not delegated,
+                 'delegated': TOOLS[name]['write'] and not TOOLS[name].get('direct') and delegated,
                  'parameters': TOOLS[name]['parameters']}
                 for name in available(row['perms'], access, *self._flags(row, grant))]
 
@@ -585,32 +588,48 @@ class Gateway:
     def prepare(self, who, session, space, name, arguments, lang=DEFAULT_LANGUAGE):
         """Validate and describe a write; nothing is written. Returns the operation a person must confirm."""
         self._tool(name, True)
-        now, identity = self.crm.clock(), str(uuid.uuid4())
         with self.store.db() as db:
             db.execute('BEGIN IMMEDIATE')
             row, grant, _ = self._gate(db, who, session, space, write=True, count=True)
             self._needs(row, name)
             plan = self._plan(db, row, who, name, arguments or {}, lang)
-            # Dry run: the real write with every rule applied, then undone.
-            db.execute('SAVEPOINT dry_run')
-            try:
-                self._apply(db, who, space, plan)
-            finally:
-                db.execute('ROLLBACK TO dry_run')
-                db.execute('RELEASE dry_run')
-            db.execute('DELETE FROM operations WHERE expires<?', (now - 86400,))
-            db.execute('''DELETE FROM operations WHERE grant_id=? AND id NOT IN
-                          (SELECT id FROM operations WHERE grant_id=? ORDER BY created DESC, rowid DESC LIMIT ?)''',
-                       (grant['id'], grant['id'], MAX_PENDING - 1))
-            db.execute('INSERT INTO operations(id,space,user_id,session,grant_id,payload,created,expires) '
-                       'VALUES(?,?,?,?,?,?,?,?)',
-                       (identity, row['id'], who['id'], grant['session'], grant['id'],
-                        json.dumps({'tool': name, 'plan': plan}, ensure_ascii=False), now, now + OPERATION_SECONDS))
-            self.crm._log(db, row, who['id'], 'connector.prepare', name, grant=grant['id'], operation=identity)
+            self._dry_run(db, who, space, plan)
+            prepared = self._hold(db, row, grant, who, name, plan, lang)
             db.commit()
-        return {'operationID': identity, 'review': plan['review'], 'expiresAt': now + OPERATION_SECONDS, 'tool': name,
+        return prepared
+
+    def _dry_run(self, db, who, space, plan):
+        """The real write with every rule applied, then undone. Returns what it would have produced."""
+        db.execute('SAVEPOINT dry_run')
+        try:
+            return self._apply(db, who, space, plan)
+        finally:
+            db.execute('ROLLBACK TO dry_run')
+            db.execute('RELEASE dry_run')
+
+    def _hold(self, db, row, grant, who, name, plan, lang, origin='agent', lifetime=OPERATION_SECONDS):
+        """Store a planned write for a person to confirm. Agent-prepared ones are capped per connection (older ones
+        drop); ones a delegated connection was not allowed to run alone (`origin='delegated'`) are kept for days."""
+        now, identity = self.crm.clock(), str(uuid.uuid4())
+        db.execute('DELETE FROM operations WHERE expires<?', (now - 86400,))
+        db.execute('''DELETE FROM operations WHERE grant_id=? AND origin='agent' AND id NOT IN
+                      (SELECT id FROM operations WHERE grant_id=? AND origin='agent'
+                       ORDER BY created DESC, rowid DESC LIMIT ?)''', (grant['id'], grant['id'], MAX_PENDING - 1))
+        db.execute('INSERT INTO operations(id,space,user_id,session,grant_id,payload,created,expires,origin) '
+                   'VALUES(?,?,?,?,?,?,?,?,?)',
+                   (identity, row['id'], who['id'], grant['session'], grant['id'],
+                    json.dumps({'tool': name, 'plan': plan}, ensure_ascii=False), now, now + lifetime, origin))
+        self.crm._log(db, row, who['id'], 'connector.prepare', name, grant=grant['id'], operation=identity)
+        return {'operationID': identity, 'review': plan['review'], 'expiresAt': now + lifetime, 'tool': name,
                 'title': say(TITLES[name], lang), 'action': plan['action'], 'kind': plan['kind'], 'target': plan['id'],
                 'changes': plan['changes']}
+
+    def _before(self, db, plan):
+        """The record a plan will change, as it is now (None for a create)."""
+        if plan['action'] == 'create':
+            return None
+        found = db.execute('SELECT * FROM records WHERE id=?', (plan['id'],)).fetchone()
+        return self.crm.view(found) if found else None
 
     def confirm(self, who, session, space, operation):
         """Apply a prepared write. Only the session that prepared it may confirm it, once, before it expires."""
@@ -632,8 +651,14 @@ class Gateway:
                 raise bad('crm_operation_expired', 410)
             stored = json.loads(item['payload'])
             self._needs(row, stored['tool'])
+            before = self._before(db, stored['plan'])
             result = self._apply(db, who, space, stored['plan'])
             db.execute('UPDATE operations SET used=?, payload=NULL WHERE id=?', (now, item['id']))
+            # an exception a delegated connection held for a person: once approved it is snapshotted and undoable too
+            db.execute("UPDATE delegated_ops SET status='committed', before_json=?, after_json=?, record_id=?, "
+                       "record_kind=? WHERE operation=? AND status='pending'",
+                       (json.dumps(before, ensure_ascii=False) if before else None,
+                        json.dumps(result, ensure_ascii=False), result['id'], result['kind'], item['id']))
             self.crm._log(db, row, who['id'], 'connector.confirm', stored['plan']['id'], grant=grant['id'],
                           tool=stored['tool'], operation=item['id'])
             db.commit()

@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it, and the paper that describes its design, as below."
+title: "piko-crm-mcp: CRM + MCP + auto-watch with reversible full delegation"
+type: software
+authors:
+  - name: "Prysai Lab"
+license: Apache-2.0
+repository-code: "https://github.com/Prysai/piko-crm-mcp"
+url: "https://piko.prysai.com"
+version: "0.3.0"
+date-released: 2026-12-01
+keywords: ["MCP", "Model Context Protocol", "CRM", "AI agents", "human-in-the-loop", "reversible delegation", "auto-reply"]
+preferred-citation:
+  type: report
+  title: "Delegation Without Approval: Replacing Per-Action Confirmation with Reversibility in Personal AI Agents"
+  authors:
+    - family-names: Zhao
+      given-names: Ruiming
+      affiliation: Prysai Lab
+      orcid: "https://orcid.org/0009-0007-8335-5067"
+  institution:
+    name: Prysai Lab
+  collection-title: Piko Research
+  number: "PIKO-RESEARCH-2026-03"
+  year: 2026
+  month: 12
+  doi: "10.5281/zenodo.24729210"
+  url: "https://doi.org/10.5281/zenodo.24729210"

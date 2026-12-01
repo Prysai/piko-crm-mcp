@@ -15,6 +15,9 @@ The safety floor is in the loop itself, not in the prompt:
   in one conversation. Over the limit, messages wait; they are not dropped and not answered in a burst later.
 * **Hand-off is per message.** A message the rules route to a person is marked and skipped; the next message in that
   conversation is answered normally. A person can stop a conversation for good (`stop`).
+* **A window to take it back.** With `hold_seconds` (e.g. 180) a reply is held in an outbox first. When the window
+  ends it is checked again -- secrets, and every price it quotes must appear in the knowledge or CRM facts it was
+  drafted from -- and only then sent; a person can cancel it until then (`piko-crm cancel`).
 * **Dry run by default.** Without `send=True` replies are only logged and nothing is recorded into CRM.
 * **Capture never blocks a reply** and only ever goes through `crm.watch_capture`, after the fields the model proposed
   were checked against the counterpart's own messages (`verify`).
@@ -169,6 +172,18 @@ def _fence(tag, text):
     return f'<{tag}>\n{text}\n</{tag}>'
 
 
+_AMOUNT = re.compile(r'(?:[$€£¥]|usd|cny|rmb|eur|gbp|hkd)\s*([0-9][0-9,]*(?:\.[0-9]+)?)|'
+                     r'([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:usd|cny|rmb|eur|gbp|hkd|元|块|美元|欧元|dollars?|yuan)', re.I)
+_NUMBER = re.compile(r'[0-9][0-9,]*(?:\.[0-9]+)?')
+
+
+def _amounts(text, any_number=False):
+    """Prices quoted in `text` (numbers next to a currency), normalised; with any_number, every number in it."""
+    found = [m.group(0) for m in _NUMBER.finditer(text or '')] if any_number else \
+        [a or b for a, b in _AMOUNT.findall(text or '')]
+    return {str(float(n.replace(',', ''))) for n in found}
+
+
 def _grams(text):
     text = fold(text).lower()
     words = set(w for w in re.findall(r'[a-z0-9]+', text) if len(w) > 1)
@@ -200,12 +215,19 @@ class AutoWatch:
     STATE = '''CREATE TABLE IF NOT EXISTS watch_state(rule TEXT NOT NULL, message TEXT NOT NULL, conversation TEXT NOT NULL,
                outcome TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(rule, message));
                CREATE TABLE IF NOT EXISTS watch_stops(rule TEXT NOT NULL, conversation TEXT NOT NULL, at REAL NOT NULL,
-               PRIMARY KEY(rule, conversation));'''
+               PRIMARY KEY(rule, conversation));
+               CREATE TABLE IF NOT EXISTS watch_outbox(id TEXT PRIMARY KEY, rule TEXT NOT NULL, conversation TEXT NOT NULL,
+               text TEXT, allowed TEXT, capture TEXT, status TEXT NOT NULL, reason TEXT, created_at REAL NOT NULL,
+               release_at REAL NOT NULL, done_at REAL);
+               CREATE INDEX IF NOT EXISTS watch_outbox_due ON watch_outbox(status, release_at);'''
 
     def __init__(self, store, rule, adapter, responder, crm=None, send=False, clock=time.time, on_handoff=None,
-                 log=None):
+                 log=None, hold_seconds=0):
         self.store, self.rule, self.adapter, self.responder, self.crm = store, rule, adapter, responder, crm
         self.send, self.clock = send, clock
+        if not 0 <= hold_seconds <= 3600:
+            raise ValueError('hold_seconds must be between 0 and 3600')
+        self.hold_seconds = hold_seconds
         self.on_handoff = on_handoff or (lambda incoming, reason: None)
         self.log = log or (lambda event: None)
         with store.db() as db:
@@ -225,7 +247,7 @@ class AutoWatch:
         return outcome
 
     def _replies_since(self, since, conversation=None):
-        sql, args = "SELECT COUNT(*), MAX(at) FROM watch_state WHERE rule=? AND outcome IN ('replied','drafted') AND at>?", \
+        sql, args = "SELECT COUNT(*), MAX(at) FROM watch_state WHERE rule=? AND outcome IN ('replied','drafted','held') AND at>?", \
             [self.rule.id, since]
         if conversation:
             sql, args = sql + ' AND conversation=?', args + [thread_key(self.rule.id, conversation)]
@@ -295,18 +317,71 @@ class AutoWatch:
             if not self.send:
                 outcome = 'drafted'
                 self.log({'conversation': incoming.conversation, 'draft': reply})
+            elif self.hold_seconds:
+                outcome = 'held'
+                self._enqueue(incoming, message, reply, reference, draft.get('crm'))
             else:
                 outcome = 'replied' if self.adapter.send(incoming.conversation, reply) else 'send_failed'
         self._mark(incoming, message['id'], outcome)
         if self.crm and self.rule.capture and outcome in ('replied', 'handoff') and self.send:   # a dry run writes nothing
-            self._capture(incoming, message, draft.get('crm'))
+            self._capture(incoming, self._verified(incoming, message, draft.get('crm')))
         return outcome
 
-    def _capture(self, incoming, message, decision):
-        verdict, body = verify(decision, {'ruleID': self.rule.id, 'ruleLabel': self.rule.label,
-                                          'conversation': incoming.conversation, 'channel': incoming.channel,
-                                          'handle': incoming.handle, 'name': incoming.name,
-                                          'messages': incoming.messages, 'observedAt': message.get('at')})
+    # ---- the hold window ---------------------------------------------------------------------------
+
+    def _enqueue(self, incoming, message, reply, reference, decision):
+        knowledge = snippets(self.rule.knowledge, message['text'], self.rule.knowledge_limit)
+        allowed = sorted(_amounts('\n'.join(knowledge + [reference]), any_number=True))
+        verdict = self._verified(incoming, message, decision) if self.rule.capture else ('drop', 'off')
+        verified = verdict[1] if verdict[0] == 'body' else None
+        identity, now = str(uuid.uuid4()), self.clock()
+        with self.store.db() as db:
+            db.execute('INSERT INTO watch_outbox(id,rule,conversation,text,allowed,capture,status,created_at,release_at) '
+                       'VALUES(?,?,?,?,?,?,?,?,?)',
+                       (identity, self.rule.id, incoming.conversation, reply, json.dumps(allowed),
+                        json.dumps(verified, ensure_ascii=False) if verified else None, 'held', now,
+                        now + self.hold_seconds))
+        self.log({'conversation': incoming.conversation, 'held': identity, 'releaseAt': now + self.hold_seconds})
+
+    def cancel(self, identity):
+        """A person takes a held reply back before it goes out."""
+        with self.store.db() as db:
+            changed = db.execute("UPDATE watch_outbox SET status='cancelled', reason='person', text=NULL, capture=NULL, "
+                                 "done_at=? WHERE id=? AND rule=? AND status='held'",
+                                 (self.clock(), str(identity), self.rule.id)).rowcount
+        return bool(changed)
+
+    def flush(self):
+        """Send the held replies whose window has ended, after checking them again."""
+        with self.store.db() as db:
+            due = db.execute("SELECT * FROM watch_outbox WHERE rule=? AND status='held' AND release_at<=? ORDER BY release_at",
+                             (self.rule.id, self.clock())).fetchall()
+        results = []
+        for item in due:
+            text, reason = item['text'], None
+            if unsafe(text) or asks_for_secret(text):
+                reason = 'unsafe_reply'
+            elif not _amounts(text) <= set(json.loads(item['allowed'] or '[]')):
+                reason = 'unverified_price'         # quotes a price the knowledge and CRM facts do not have
+            status = 'cancelled' if reason else \
+                ('dispatched' if self.adapter.send(item['conversation'], text) else 'send_failed')
+            with self.store.db() as db:
+                db.execute('UPDATE watch_outbox SET status=?, reason=?, text=NULL, capture=NULL, done_at=? WHERE id=?',
+                           (status, reason, self.clock(), item['id']))
+            self.log({'conversation': item['conversation'], 'held': item['id'], 'outcome': status, 'reason': reason})
+            if status == 'dispatched' and item['capture'] and self.crm:
+                self._capture(Incoming(item['conversation'], '', []), ('body', json.loads(item['capture'])))
+            results.append(status)
+        return results
+
+    def _verified(self, incoming, message, decision):
+        return verify(decision, {'ruleID': self.rule.id, 'ruleLabel': self.rule.label,
+                                 'conversation': incoming.conversation, 'channel': incoming.channel,
+                                 'handle': incoming.handle, 'name': incoming.name,
+                                 'messages': incoming.messages, 'observedAt': message.get('at')})
+
+    def _capture(self, incoming, verdict):
+        verdict, body = verdict if isinstance(verdict, tuple) else ('drop', 'invalid')
         if verdict != 'body':
             self.log({'conversation': incoming.conversation, 'capture': body})
             return
@@ -317,6 +392,8 @@ class AutoWatch:
             self.log({'conversation': incoming.conversation, 'capture': error.code})
 
     def run_once(self):
+        if self.send and self.hold_seconds:
+            self.flush()
         return [self.handle(incoming) for incoming in self.adapter.poll()]
 
     def run(self, every=10.0, passes=None):

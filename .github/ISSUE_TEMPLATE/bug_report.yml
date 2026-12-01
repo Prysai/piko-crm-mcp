@@ -1,0 +1,27 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: What happened, description: "Commands you ran and what you saw. Remove any personal data."}
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes: {label: What you expected}
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes: {label: Version, description: "`pip show piko-crm-mcp` and `python --version`"}
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [CRM, MCP server, Auto-watch, Full delegation, CLI, Docs]
+  - type: checkboxes
+    id: security
+    attributes:
+      label: Security
+      options:
+        - label: This is not a security vulnerability (those go to the Security tab, not here)
+          required: true

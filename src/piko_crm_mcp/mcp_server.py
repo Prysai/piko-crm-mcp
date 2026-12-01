@@ -10,6 +10,11 @@ Reads map to plain MCP tool calls. Confirmed writes never run on the model's say
 
 There is deliberately no `confirm` tool: a model can propose, it can never approve.
 
+A connection a person explicitly switched to **full delegation** (`--mode delegated`) runs ordinary single-record
+writes at once, each with a snapshot that `piko-crm undo-op` reverses, under hourly and burst limits; red-line writes
+(stage moves, large value changes, secrets, injection markers) are still held for a person -- asked right away through
+elicitation when the client supports it, otherwise listed in `piko-crm digest`. See delegation.py.
+
 `crm.watch_capture` is the one direct write, for unattended auto-watch, and it is narrow by design (see watch.py).
 
 Robustness: one JSON-RPC message per line, lines over 4 MiB are refused, tools need `initialize` first, unexpected
@@ -20,6 +25,7 @@ import sys
 
 from . import __version__
 from .errors import ToolError
+from .delegation import Delegation
 from .gateway import TOOLS
 from .i18n import say
 
@@ -46,6 +52,7 @@ class Server:
         self.reader, self.writer = reader or sys.stdin, writer or sys.stdout
         self.errors = errors or sys.stderr
         self.client_capabilities, self.backlog, self.counter, self.initialized = {}, [], 0, False
+        self.delegation = Delegation(gateway)
         self.cli_approval = cli_approval
         self.confirm_hint = confirm_hint or 'piko-crm confirm <operationID>'
 
@@ -162,7 +169,7 @@ class Server:
                                  'idempotentHint': not tool['write'] or tool['name'] == 'crm.watch_capture',
                                  'openWorldHint': False}}
                 for tool in self.gateway.tools(self.who, self.session, self.space, self.lang)
-                if not tool['confirm'] or self._can_confirm()]
+                if not tool['confirm'] or self._can_confirm()]   # delegated writes need no live approval channel
 
     @staticmethod
     def _result(value, error=False):
@@ -179,6 +186,11 @@ class Server:
         try:
             if not tool['write'] or tool.get('direct'):     # reads, and the narrow auto-watch capture
                 return self._result(self.gateway.call(self.who, self.session, self.space, name, arguments, self.lang))
+            if self._delegated():
+                done = self.delegation.execute(self.who, self.session, self.space, name, arguments, self.lang)
+                if done['status'] == 'applied' or 'elicitation' not in self.client_capabilities:
+                    return self._result(done)
+                return self._ask(done, done['reason'])
             if not self._can_confirm():
                 return self._result({'error': {'code': 'confirmation_unavailable', 'status': 403,
                                                'message': 'This client cannot ask a person to approve writes.'}},
@@ -186,14 +198,22 @@ class Server:
             prepared = self.gateway.prepare(self.who, self.session, self.space, name, arguments, self.lang)
         except ToolError as error:
             return self._result({'error': error.as_dict()}, error=True)
+        return self._ask(prepared)
+
+    def _delegated(self):
+        tools = self.gateway.tools(self.who, self.session, self.space, self.lang)
+        return any(t.get('delegated') for t in tools)
+
+    def _ask(self, prepared, reason=None):
+        """Put a prepared write in front of the person; apply it only on an explicit accept."""
         if 'elicitation' not in self.client_capabilities:
             return self._result({'status': 'awaiting_approval', 'operationID': prepared['operationID'],
                                  'review': prepared['review'], 'changes': prepared['changes'],
                                  'expiresAt': prepared['expiresAt'],
                                  'message': say(CONFIRM_WORDS['waiting'], self.lang) + ' ' +
                                  self.confirm_hint.replace('<operationID>', prepared['operationID'])})
-        card = prepared['review'] + '\n' + '\n'.join(
-            f"• {c['label']}: {c['from'] + ' → ' if c['from'] else ''}{c['to']}" for c in prepared['changes'])
+        card = ((f'[{reason}] ' if reason else '') + prepared['review'] + '\n' + '\n'.join(
+            f"• {c['label']}: {c['from'] + ' → ' if c['from'] else ''}{c['to']}" for c in prepared['changes']))
         answer = self.request('elicitation/create', {
             'message': card,
             'requestedSchema': {'type': 'object', 'required': ['confirm'], 'properties': {

@@ -1,4 +1,6 @@
-# piko-crm-mcp
+<p align="center"><img src="docs/assets/banner.png" alt="piko-crm-mcp" width="100%"></p>
+
+<p align="center"><a href="https://doi.org/10.5281/zenodo.24729210"><img alt="论文 DOI" src="https://zenodo.org/badge/DOI/10.5281/zenodo.24729210.svg"></a> <a href="LICENSE"><img alt="Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a> · <a href="README.md">English</a></p>
 
 **CRM + MCP + 自动值守：让 AI Agent 替你回复私信、顺手把客户整理进 CRM，但它永远不能背着你行动。**
 
@@ -8,7 +10,9 @@
 * **MCP**：标准的 Model Context Protocol 服务端（stdio，零依赖）。每个接入的 Agent 各有一条授权；每次写入都先试跑、用看得懂的话说明，再由人批准。
 * **自动值守**：与渠道、与模型都无关的参考流程。读新消息 → 去 CRM 查这个人 → 严格按主人写下的规则起草回复 → 把这个人整理回 CRM。
 
-它抽取自 [Piko](https://piko.prysai.com)。在 Piko 里，同一套机制把各端的自动值守和共享 CRM 连在一起。本仓库包含这套机制和参考实现，不包含 Piko 的 App、账户和托管服务。
+<p align="center"><img src="docs/assets/loop.png" alt="闭环示意" width="100%"></p>
+
+它抽取自 [Piko](https://piko.prysai.com)，也是论文[《无需审批的委托》](paper/)（DOI [10.5281/zenodo.24729210](https://doi.org/10.5281/zenodo.24729210)）的参考实现。在 Piko 里，同一套机制把各端的自动值守和共享 CRM 连在一起。本仓库包含这套机制和参考实现，不包含 Piko 的 App、账户和托管服务。
 
 ## 安全底线
 
@@ -23,7 +27,19 @@
 * **不碰敏感信息**：来信含卡号、身份证号、验证码就转人工，不自动回复；草稿里出现这些内容或提到密码、验证码、卡号就不发送；这类内容从不入库。
 * **限频**：每个连接每分钟 60 次工具调用；值守每条规则每小时最多 30 条回复（可调，上限 120），同一会话两次回复之间有最小间隔。超出的消息排队，不丢弃。
 * **转人工按条处理**，下一条照常回复；人可以让某个会话永久停止自动回复。
+* **发送缓冲窗**：可选 `--hold-seconds 180`，回复先进发件队列，到点前再查一次敏感内容和知识库里没有的价格，期间人可以用 `piko-crm cancel` 撤回。
 * **默认只起草**：不加 `--send` 就只打印草稿，也不写 CRM。
+
+## 全权模式（显式开启）
+
+默认每次写入都要人批准。信任某个 Agent 之后，可以只给这一条连接开启全权模式（`connect --mode delegated`），论文附录 A 的四道兜底随之生效：
+
+1. **错了能撤回**：每次写入同一事务留存前后快照，`piko-crm undo-op` 按字段还原，你后来亲手改过的字段原样保留。
+2. **错了影响小**：一次只改一条，每小时最多 15 次写入，120 秒内超过 4 次就冻结会话 15 分钟。
+3. **拿不准就不做**：推进商机阶段、金额变动超过 20% 或 1,000、涉密内容、注入特征，一律留给人确认。
+4. **事后看得见**：`piko-crm digest` 每日摘要，列出自动做了什么（附撤销命令）、什么在等你。
+
+`piko-crm disconnect` 会立即停止委托并取消所有挂起项。
 
 威胁模型见 [SECURITY.md](SECURITY.md)。
 
