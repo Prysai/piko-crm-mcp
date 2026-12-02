@@ -181,3 +181,35 @@ def test_old_databases_gain_the_new_columns(tmp_path):
     Store(path)
     with sqlite3.connect(path) as db:
         assert db.execute('SELECT mode FROM grants').fetchone()[0] == 'confirm'
+
+
+def test_delegation_lapses_back_to_confirmation(env):
+    env['clock'].now += 90 * 86400 + 1
+    with pytest.raises(ToolError) as caught:
+        run(env, 'crm.create_contact', {'name': 'Late'})
+    assert caught.value.code == 'crm_delegation_expired'
+    tools = env['gw'].tools(OWNER, 'agent', env['space'])
+    assert not any(t['delegated'] for t in tools) and any(t['confirm'] for t in tools)
+    env['crm'].connect(OWNER, 'agent', env['space'], 'write', mode='delegated', expires_days=7)      # renewed
+    assert run(env, 'crm.create_contact', {'name': 'Renewed'})['status'] == 'applied'
+
+
+def test_prune_drops_old_snapshots_and_they_stop_being_undoable(env):
+    done = run(env, 'crm.create_contact', {'name': 'Old'})
+    env['clock'].now += 91 * 86400
+    env['crm'].connect(OWNER, 'agent', env['space'], 'write', mode='delegated')
+    env['crm'].prune()
+    with pytest.raises(ToolError) as caught:
+        env['d'].undo_op(OWNER, env['space'], done['opID'])
+    assert caught.value.code == 'crm_op_not_undoable'
+    with env['crm'].store.db() as db:
+        row = db.execute('SELECT before_json, after_json, status FROM delegated_ops WHERE id=?', (done['opID'],)).fetchone()
+    assert tuple(row) == (None, None, 'expired')
+
+
+def test_a_reader_does_not_block_a_writer(env):
+    with env['crm'].store.db() as reader:
+        reader.execute('BEGIN')
+        reader.execute('SELECT COUNT(*) FROM records').fetchone()     # an open read transaction, as a long digest would
+        assert run(env, 'crm.create_contact', {'name': 'Concurrent'})['status'] == 'applied'
+        reader.rollback()

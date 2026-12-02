@@ -8,7 +8,8 @@ In delegated mode an ordinary single-record write runs at once, and four mechani
    transaction as the write. `undo_op` restores field by field and never overwrites a field a person changed since.
 2. **Small blast radius.** One record per call; at most `max_writes_hour` writes an hour (default 15); more than
    `burst_max` writes in `burst_window` seconds (default 4 in 120 s) freezes the session for `freeze` seconds
-   (default 900). Over a limit or frozen, a write is not dropped but held for a person.
+   (default 900). Over a limit or frozen, a write is not dropped but held for a person. Delegation lapses after 90
+   days unless renewed, and snapshots older than 90 days are pruned (those writes can no longer be undone).
 3. **Red lines go to a person.** Moving a deal between stages, a deal value change beyond `deal_delta_pct` % or
    `deal_delta_abs`, a card / ID number or code anywhere in the arguments, and prompt-block markers are never run
    alone: they are stored as an operation that a person confirms (`piko-crm confirm`), for seven days.
@@ -90,6 +91,8 @@ class Delegation:
         with self.store.db() as db:
             db.execute('BEGIN IMMEDIATE')
             row, grant, _ = gateway._gate(db, who, session, space, write=True, count=True)
+            if grant.get('delegation_expired'):
+                raise bad('crm_delegation_expired', 403)        # renew with `connect --mode delegated`
             if grant['mode'] != 'delegated':
                 raise bad('crm_confirmation_required', 403)
             gateway._needs(row, name)

@@ -36,7 +36,7 @@ Most of this project is about what an agent **cannot** do.
 | --- | --- | --- |
 | Access | Each agent/device connection has its own grant (`read`/`write`, plus `watch` and `capture` for auto-watch). Effective access is the smaller of grant and role, re-checked on every call. | `gateway.py`, `crm.py` |
 | Confirmed writes | A write tool never writes. It is planned, **executed for real inside a SAVEPOINT and rolled back** (so it fails now, not after approval), described field by field, stored for 10 minutes for that session only, re-checked and applied at most once after a person accepts. There is no `confirm` tool. | `gateway.py` |
-| Full delegation (opt-in) | Ordinary single-record writes run without a prompt, each with a before/after snapshot; `undo-op` restores field by field and keeps your later edits. 15 writes/hour; more than 4 in 120 s freezes the session. Stage moves, large value changes, secrets and injection markers still go to a person. One daily digest. | `delegation.py` |
+| Full delegation (opt-in) | Ordinary single-record writes run without a prompt, each with a before/after snapshot; `undo-op` restores field by field and keeps your later edits. 15 writes/hour; more than 4 in 120 s freezes the session. Stage moves, large value changes, secrets and injection markers still go to a person. One daily digest. Lapses after 90 days unless renewed. | `delegation.py` |
 | Approval channel | Approval goes to the person through MCP *elicitation*. Clients without elicitation do not see write tools at all (unless you opt in to terminal approval). | `mcp_server.py` |
 | Auto-watch lookup | Off until the workspace enables it *and* the connection has `watch`. Matches by account → phone → e-mail; by name only if both workspace and rule allow; ambiguous → nobody. Returns facts only, no private notes; logs no handles, numbers or names. | `watch.py` |
 | Auto-watch capture | Off until the workspace enables it *and* the connection has `capture`. Only creates a contact/inquiry, fills **empty** account/phone/e-mail, adds one note. Never edits or deletes, never matches by name. Unsure cases wait for a person. Every capture is undoable; a person you deleted is never recreated. 120 an hour per connection. | `watch.py` |
@@ -89,7 +89,7 @@ This turns on the four mechanisms from appendix A of the paper:
 ```bash
 piko-crm connect --db … --workspace … --user me --session assistant --access write --mode delegated \
                  [--max-writes-hour 15] [--burst-max 4] [--burst-window 120] [--freeze 900] \
-                 [--deal-delta-pct 20] [--deal-delta-abs 1000]
+                 [--deal-delta-pct 20] [--deal-delta-abs 1000] [--expires-days 90]
 piko-crm digest  --db … --workspace … --user me --since 24h      # once a day: what ran, what waits for you
 piko-crm undo-op --db … --workspace … --user me <opID>            # restores field by field; your later edits stay
 piko-crm confirm --db … --workspace … --user me --session assistant <operationID>   # approve a held red-line write
@@ -97,7 +97,8 @@ piko-crm confirm --db … --workspace … --user me --session assistant <operati
 
 Over MCP, write tools on a delegated connection run directly. A red-line write comes back as `pending` (or, if the
 client supports elicitation, is put in front of you right away). `piko-crm disconnect` stops delegation at once and
-cancels everything waiting.
+cancels everything waiting. Delegation also lapses on its own after 90 days (`--expires-days`); run `connect` again to
+renew it. Undo snapshots are kept for 90 days, then pruned.
 
 ### Bring your own channel and model
 
@@ -148,8 +149,8 @@ accept a caller-owned transaction.
 ## Development
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -e '.[test]'
-.venv/bin/pytest -q
+python -m venv .venv && .venv/bin/pip install -e '.[dev]'
+.venv/bin/pytest -q && .venv/bin/ruff check src tests
 ```
 
 Python 3.10+, no runtime dependencies. The MCP server negotiates protocol versions `2025-11-25`, `2025-06-18` and

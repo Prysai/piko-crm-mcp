@@ -14,7 +14,7 @@ CLI and owns the database file is trusted.
 | Prompt injection from a customer message, a note or the knowledge base | The owner's rules come first; every data block is fenced and cannot close itself or open a rules block; each reply sees one message only; CRM text is facts only. |
 | Secrets in chat | Incoming card/ID numbers and codes are handed off unanswered; drafts mentioning secrets are not sent; such text is never stored. |
 | An agent floods a channel or the CRM | Per-connection call limits, per-rule reply limits, per-connection capture limits. |
-| A delegated agent runs away | One record per call, hourly cap, burst freeze; red-line writes held for a person; every write snapshotted and undoable field by field without overwriting a person's later edits; `disconnect` cancels everything waiting. |
+| A delegated agent runs away | One record per call, hourly cap, burst freeze; red-line writes held for a person; every write snapshotted and undoable field by field without overwriting a person's later edits; `disconnect` cancels everything waiting; delegation lapses after 90 days unless renewed. |
 | A wrong price or promise goes out | Optional hold window re-checks each reply for secrets and for prices absent from the knowledge and CRM facts, and lets a person cancel it. |
 | Auto-watch corrupts CRM | Capture only adds, fills empty fields and notes; ambiguous cases wait for a person; every capture can be undone. |
 | A lookup leaks data | Lookups return only what the member's role may see, never private notes, and logs hold no handles, numbers or names. |

@@ -132,7 +132,7 @@ def test_reconnecting_does_not_revive_old_operations(env):
 
 
 def test_private_notes_stay_private_through_tools(env):
-    crm, gw, space = env['crm'], env['gw'], env['space']
+    gw, space = env['gw'], env['space']
     op = gw.prepare(SALES, 'phone', space, 'crm.add_note', {'parent': env['contact']['id'], 'text': 'mine', 'private': True})
     gw.confirm(SALES, 'phone', space, op['operationID'])
     assert gw.call(SALES, 'phone', space, 'crm.get', {'id': env['contact']['id']})['childrenTotal'] == 1

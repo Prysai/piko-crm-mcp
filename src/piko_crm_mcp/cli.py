@@ -85,6 +85,10 @@ def main(argv=None):
     p.add_argument('--freeze', type=int, help='seconds a session stays frozen after a burst')
     p.add_argument('--deal-delta-pct', type=float)
     p.add_argument('--deal-delta-abs', type=float)
+    p.add_argument('--expires-days', type=int, default=90, help='delegation lapses back to confirm after this (1-365)')
+
+    p = commands.add_parser('prune', help='Drop logs and undo snapshots older than 90 days')
+    p.add_argument('--db', required=True)
 
     p = commands.add_parser('undo-op', help='Undo one delegated write (field by field; your later edits stay)')
     _common(p, session=False)
@@ -176,13 +180,16 @@ def main(argv=None):
             limits = {key: getattr(args, key) for key in ('max_writes_hour', 'burst_max', 'burst_window', 'freeze',
                                                           'deal_delta_pct', 'deal_delta_abs') if getattr(args, key) is not None}
             print(crm.connect(_who(args), args.session, args.workspace, args.access, args.label, args.watch, args.capture,
-                              args.mode, limits))
+                              args.mode, limits, args.expires_days))
+        elif args.command == 'prune':
+            crm.prune()
         elif args.command == 'undo-op':
             print(json.dumps(Delegation(gateway).undo_op(_who(args), args.workspace, args.op), indent=1))
         elif args.command == 'digest':
             unit = {'m': 60, 'h': 3600, 'd': 86400}.get(args.since[-1:])
             if not unit or not args.since[:-1].isdigit():
                 parser.error('--since takes a number and m, h or d, e.g. 24h')
+            crm.prune()
             digest = Delegation(gateway).digest(_who(args), args.workspace, time.time() - int(args.since[:-1]) * unit)
             print(json.dumps(digest, ensure_ascii=False, indent=1) if args.format == 'json' else digest_markdown(digest))
         elif args.command == 'cancel':
@@ -221,6 +228,7 @@ def main(argv=None):
             print(json.dumps(gateway.confirm(_who(args), args.session, args.workspace, args.operation),
                              ensure_ascii=False, indent=1))
         elif args.command == 'serve':
+            crm.prune()
             hint = shlex.join(['piko-crm', 'confirm', '--db', args.db, '--workspace', args.workspace, '--user', args.user,
                                '--session', args.session]) + ' <operationID>'
             Server(gateway, _who(args), args.session, args.workspace, args.lang, confirm_hint=hint,

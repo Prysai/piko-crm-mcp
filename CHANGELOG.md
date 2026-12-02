@@ -3,7 +3,15 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/); until 1.0,
 minor versions may change the Python API (the CLI and the MCP tool names stay stable where possible).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-02
+
+### Added
+- Full delegation lapses back to confirmation after 90 days unless the connection is renewed
+  (`connect --mode delegated --expires-days N`, 1-365). An expired connection gets `crm_delegation_expired`.
+- `piko-crm prune` (also run by `digest` and `serve`): logs and undo snapshots older than 90 days are dropped; those
+  writes can no longer be undone.
+- SQLite runs in WAL mode, so the auto-watch loop and the MCP server can use one database at the same time.
+- End-to-end tests of the command line; lint (`ruff`) and Python 3.14 in CI.
 
 ### Fixed
 - Quick start: clone the repository (the auto-watch demo reads `examples/`), with the real repository URL.
@@ -46,7 +54,7 @@ The version the paper's experiments ran against.
 ### Added
 - Per-session grants, dry-run-then-confirm writes with plain-words reviews, the stdio MCP server, the reference CRM.
 
-[Unreleased]: https://github.com/Prysai/piko-crm-mcp/compare/v0.3.0...HEAD
+[0.4.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Prysai/piko-crm-mcp/releases/tag/v0.1.0

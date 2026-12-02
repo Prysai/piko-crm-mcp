@@ -17,8 +17,9 @@ on stability, then on features.
 ## Workflow
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -e '.[test]'
+python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest -q
+.venv/bin/ruff check src tests
 ```
 
 1. Open an issue first for anything larger than a fix, so we can agree on the shape.

@@ -62,7 +62,7 @@ CREATE INDEX IF NOT EXISTS records_by_kind ON records(space, kind, deleted, upda
 CREATE TABLE IF NOT EXISTS grants(id TEXT PRIMARY KEY, space TEXT NOT NULL, user_id TEXT NOT NULL,
     session TEXT NOT NULL, access TEXT NOT NULL, watch INTEGER NOT NULL DEFAULT 0, capture INTEGER NOT NULL DEFAULT 0,
     label TEXT, created REAL NOT NULL, last_used REAL, revoked REAL, mode TEXT NOT NULL DEFAULT 'confirm',
-    limits TEXT, frozen_until REAL);
+    limits TEXT, frozen_until REAL, expires REAL);
 CREATE UNIQUE INDEX IF NOT EXISTS grants_live ON grants(space, user_id, session) WHERE revoked IS NULL;
 CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY, space TEXT NOT NULL, user_id TEXT NOT NULL,
     session TEXT NOT NULL, grant_id TEXT NOT NULL, payload TEXT, created REAL NOT NULL, expires REAL NOT NULL,
@@ -200,7 +200,10 @@ def clean(kind, body):
 
 # Columns added after a release: created on old databases at open (tables above have them for new databases).
 MIGRATIONS = (('grants', 'mode', "TEXT NOT NULL DEFAULT 'confirm'"), ('grants', 'limits', 'TEXT'),
-              ('grants', 'frozen_until', 'REAL'), ('operations', 'origin', "TEXT NOT NULL DEFAULT 'agent'"))
+              ('grants', 'frozen_until', 'REAL'), ('operations', 'origin', "TEXT NOT NULL DEFAULT 'agent'"),
+              ('grants', 'expires', 'REAL'))
+DELEGATION_DAYS = 90            # a delegated connection falls back to confirmation after this many days, unless renewed
+RETENTION_DAYS = 90             # logs and undo snapshots older than this are pruned (`Crm.prune`)
 MODES = ('confirm', 'delegated')
 # Full-delegation limits (paper appendix A): writes an hour, at most `burst_max` writes in `burst_window` seconds or
 # the session freezes for `freeze` seconds, and a deal value change beyond `deal_delta_pct` % or `deal_delta_abs`
@@ -225,6 +228,10 @@ class Store:
                     db.execute(f'ALTER TABLE {table} ADD COLUMN {column} ' +
                                next(d for t, c, d in MIGRATIONS if (t, c) == (table, column)))
             db.executescript(TABLES)
+            db.execute('PRAGMA journal_mode=WAL')       # the watch loop and the MCP server can work at the same time
+            # delegated connections made before expiry existed lapse 90 days after they were made
+            db.execute("UPDATE grants SET expires=created+? WHERE mode='delegated' AND expires IS NULL",
+                       (DELEGATION_DAYS * 86400,))
 
     @contextmanager
     def db(self):
@@ -272,6 +279,25 @@ class Crm:
     def settings(self, row):
         return SETTINGS | json.loads(row['settings'] or '{}')
 
+    def prune(self, now=None):
+        """Drop what is old: logs, finished operations, and undo snapshots past RETENTION_DAYS (those writes are no
+        longer undoable). Safe to run any time; the CLI runs it with `digest` and `serve`."""
+        now = self.clock() if now is None else now
+        cutoff = now - RETENTION_DAYS * 86400
+        with self.store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('DELETE FROM log WHERE at<?', (cutoff,))
+            db.execute('DELETE FROM operations WHERE expires<?', (now - 86400,))
+            db.execute("UPDATE delegated_ops SET status='expired', before_json=NULL, after_json=NULL, payload_json=NULL "
+                       "WHERE status='committed' AND created_at<?", (cutoff,))
+            db.execute("DELETE FROM delegated_ops WHERE status IN ('undone','cancelled','pending') AND created_at<?",
+                       (cutoff,))
+            # an expired row still says what ran (for the digest) for another period, without its data
+            db.execute("DELETE FROM delegated_ops WHERE status='expired' AND created_at<?", (cutoff - RETENTION_DAYS * 86400,))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='watch_outbox'").fetchone():
+                db.execute("DELETE FROM watch_outbox WHERE status!='held' AND created_at<?", (cutoff,))
+            db.commit()
+
     def set_settings(self, who, space, changes):
         """Workspace switches; only members holding `settings` may change them."""
         if not isinstance(changes, dict) or not set(changes) <= set(SETTINGS):
@@ -290,13 +316,17 @@ class Crm:
             db.commit()
         return merged
 
-    def connect(self, who, session, space, access, label=None, watch=False, capture=False, mode='confirm', limits=None):
+    def connect(self, who, session, space, access, label=None, watch=False, capture=False, mode='confirm', limits=None,
+                expires_days=DELEGATION_DAYS):
         """Create or change this session's grant: `read` or `write`, plus the auto-watch flags `watch` (look people
         up) and `capture` (record people). A viewer cannot ask for `write`; the watch flags need the workspace
         switches on, and `capture` needs contact·create.
 
         `mode='delegated'` (full delegation, explicit) lets ordinary single-record writes run without a per-write
-        approval, under snapshots, limits and red lines (delegation.py). It needs a write grant."""
+        approval, under snapshots, limits and red lines (delegation.py). It needs a write grant, and it lapses back to
+        confirmation after `expires_days` (default 90, at most 365); connecting again renews it."""
+        if type(expires_days) is not int or not 1 <= expires_days <= 365:
+            raise bad()
         if access not in ('read', 'write') or not isinstance(watch, bool) or not isinstance(capture, bool) or \
                 mode not in MODES or (mode == 'delegated' and access != 'write'):
             raise bad()
@@ -318,18 +348,19 @@ class Crm:
             if capture and not P.allows(row['perms'], 'create:contact'):
                 raise bad('crm_forbidden', 403)
             key = session_key(session)
+            expires = self.clock() + expires_days * 86400 if mode == 'delegated' else None
             found = db.execute('SELECT id FROM grants WHERE space=? AND user_id=? AND session=? AND revoked IS NULL',
                                (space, who['id'], key)).fetchone()
             if found:
                 grant = found['id']
-                db.execute('UPDATE grants SET access=?, label=?, watch=?, capture=?, mode=?, limits=? WHERE id=?',
-                           (access, label, int(watch), int(capture), mode, json.dumps(limits), grant))
+                db.execute('UPDATE grants SET access=?, label=?, watch=?, capture=?, mode=?, limits=?, expires=? WHERE id=?',
+                           (access, label, int(watch), int(capture), mode, json.dumps(limits), expires, grant))
             else:
                 grant = str(uuid.uuid4())
-                db.execute('INSERT INTO grants(id,space,user_id,session,access,label,watch,capture,mode,limits,created) '
-                           'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                db.execute('INSERT INTO grants(id,space,user_id,session,access,label,watch,capture,mode,limits,expires,'
+                           'created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                            (grant, space, who['id'], key, access, label, int(watch), int(capture), mode,
-                            json.dumps(limits), self.clock()))
+                            json.dumps(limits), expires, self.clock()))
             self._log(db, row, who['id'], 'grant.set', grant, access=access, watch=watch, capture=capture, mode=mode)
             db.commit()
         return grant
@@ -369,7 +400,10 @@ class Crm:
         access = P.effective_access(row['perms'], grant['access'])
         if need == 'write' and access != 'write':
             raise bad('crm_forbidden', 403)
-        return dict(grant), access
+        grant = dict(grant)
+        if grant['mode'] == 'delegated' and grant['expires'] is not None and grant['expires'] <= self.clock():
+            grant['mode'], grant['delegation_expired'] = 'confirm', True      # lapsed: back to confirmation
+        return grant, access
 
     @staticmethod
     def sees(row, record):
