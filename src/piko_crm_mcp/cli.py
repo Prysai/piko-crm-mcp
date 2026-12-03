@@ -103,6 +103,7 @@ def main(argv=None):
     p.add_argument('--db', required=True)
     p.add_argument('--rule', required=True, help='The rule JSON file the watch runs with')
     p.add_argument('held')
+    p.add_argument('--account', default='', help='The account the held reply belongs to (as given to `watch`)')
 
     p = commands.add_parser('settings', help='Show or change workspace switches (owner/admin)')
     _common(p, session=False)
@@ -134,6 +135,8 @@ def main(argv=None):
     p.add_argument('--send', action='store_true', help='Actually send. Without it, replies are only drafted (dry run)')
     p.add_argument('--once', action='store_true')
     p.add_argument('--every', type=float, default=10.0)
+    p.add_argument('--account', default='', help='The inbox account this loop reads and sends as; state is kept '
+                                                 'per account, so switching accounts never mixes them')
     p.add_argument('--hold-seconds', type=float, default=0,
                    help='Hold each reply this long, re-check it, then send (cancel with `piko-crm cancel`)')
 
@@ -194,7 +197,7 @@ def main(argv=None):
             print(json.dumps(digest, ensure_ascii=False, indent=1) if args.format == 'json' else digest_markdown(digest))
         elif args.command == 'cancel':
             rule = _rule(args.rule)
-            cancelled = AutoWatch(crm.store, rule, None, None).cancel(args.held)
+            cancelled = AutoWatch(crm.store, rule, None, None, account=args.account).cancel(args.held)
             print(json.dumps({'cancelled': cancelled}))
             if not cancelled:
                 sys.exit(1)
@@ -218,7 +221,7 @@ def main(argv=None):
                              log=lambda event: print(json.dumps(event, ensure_ascii=False), flush=True),
                              on_handoff=lambda incoming, reason: print(json.dumps(
                                  {'handoff': incoming.conversation, 'reason': reason}), file=sys.stderr, flush=True),
-                             hold_seconds=args.hold_seconds)
+                             hold_seconds=args.hold_seconds, account=args.account)
             loop.run(args.every, 1 if args.once else None)
         elif args.command == 'disconnect':
             crm.disconnect(_who(args), args.session, args.workspace)

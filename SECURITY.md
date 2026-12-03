@@ -17,6 +17,8 @@ CLI and owns the database file is trusted.
 | A delegated agent runs away | One record per call, hourly cap, burst freeze; red-line writes held for a person; every write snapshotted and undoable field by field without overwriting a person's later edits; `disconnect` cancels everything waiting; delegation lapses after 90 days unless renewed. |
 | A wrong price or promise goes out | Optional hold window re-checks each reply for secrets and for prices absent from the knowledge and CRM facts, and lets a person cancel it. |
 | Auto-watch corrupts CRM | Capture only adds, fills empty fields and notes; ambiguous cases wait for a person; every capture can be undone. |
+| Two customers share a display name | A conversation known only by a name may add notes to the person it recorded, but new contact details for them wait for a person. |
+| One inbox account's work leaks into another | Auto-watch state (seen messages, stopped conversations, held replies) is kept per inbox account. |
 | A lookup leaks data | Lookups return only what the member's role may see, never private notes, and logs hold no handles, numbers or names. |
 
 Out of scope: an attacker who can read or write the SQLite file or run the CLI as you. Record bodies are stored as

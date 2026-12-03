@@ -7,8 +7,8 @@ authors:
 license: Apache-2.0
 repository-code: "https://github.com/Prysai/piko-crm-mcp"
 url: "https://piko.prysai.com"
-version: "0.4.0"
-date-released: 2026-12-02
+version: "0.5.0"
+date-released: 2026-12-03
 keywords: ["MCP", "Model Context Protocol", "CRM", "AI agents", "human-in-the-loop", "reversible delegation", "auto-reply"]
 preferred-citation:
   type: report

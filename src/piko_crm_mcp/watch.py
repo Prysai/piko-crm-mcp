@@ -18,6 +18,8 @@ The paragraph never contains instructions; the auto-watch prompt places it *afte
   is not written but waits as `pending` for a person to merge, create or discard (30 days);
 * every capture is one row that can be undone; a person the user deleted or undid is never recreated;
 * retries with the same `key` answer the earlier result; one note per conversation a day unless something is new;
+* a conversation known only by a display name (`threadBy: "name"`) may add notes to the person it recorded before, but
+  a new phone, e-mail or account for them waits for a person (`unconfirmed`): two people can share a name;
 * card numbers, ID numbers and codes are dropped from every quote and summary before anything is stored.
 """
 import hashlib
@@ -36,7 +38,7 @@ MAX_QUERY, NOTES, NOTE_CUT, TASKS, DEALS, TEXT_MAX = 300, 5, 400, 3, 5, 1500
 OPEN_TASKS = ('backlog', 'todo', 'doing')
 PHONE_CHARS = set('+0123456789 -().')
 
-CAPTURE_KEYS = ('key', 'thread', 'kind', 'channel', 'handle', 'phone', 'email', 'name', 'products', 'summary',
+CAPTURE_KEYS = ('key', 'thread', 'threadBy', 'kind', 'channel', 'handle', 'phone', 'email', 'name', 'products', 'summary',
                 'evidence', 'why', 'rule', 'observedAt')
 CAPTURE_REQUIRED = ('key', 'thread', 'kind', 'channel', 'evidence', 'rule')
 CAPTURE_KINDS = ('contact', 'inquiry')
@@ -152,7 +154,10 @@ def capture_body(payload):
             'handle': text(payload.get('handle'), MAX_VALUE), 'phone': text(payload.get('phone'), MAX_VALUE),
             'email': text(payload.get('email'), MAX_VALUE), 'name': text(payload.get('name'), MAX_NAME),
             'summary': text(payload.get('summary'), MAX_SUMMARY), 'why': text(payload.get('why'), MAX_WHY),
-            'rule': {'id': as_uuid(rule['id']), 'label': fold(rule['label'])}}
+            'rule': {'id': as_uuid(rule['id']), 'label': fold(rule['label'])},
+            'threadBy': payload.get('threadBy', 'id')}
+    if body['threadBy'] not in ('id', 'name'):
+        raise bad()
     products, evidence = payload.get('products', []), payload['evidence']
     if not isinstance(products, list) or len(products) > MAX_PRODUCTS or \
             not all(isinstance(p, str) and fold(p) and len(p) <= MAX_PRODUCT for p in products):
@@ -410,6 +415,11 @@ class Watch:
         if target is not None and not reason:
             if not crm.sees(row, target):
                 reason, candidates, target = 'conflict', [target['id']], None      # outside my scope: no hint why
+            elif recorded and body['threadBy'] == 'name' and self._fills(json.loads(target['body']), body):
+                # The conversation is only known by a display name, and two people can share one. Recognising the
+                # person this "conversation" recorded is fine for a note, but adding a new phone, e-mail or account
+                # to them could attach a stranger's details to the wrong customer: a person confirms that.
+                reason, candidates, target = 'unconfirmed', [target['id']], None
             else:
                 fills = self._fills(json.loads(target['body']), body)
                 steps = {'identity': 'identity', 'phone': 'phone', 'email': 'email'}

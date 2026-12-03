@@ -80,6 +80,9 @@ class Incoming:
     messages: list
     handle: str = ''
     name: str = ''
+    # 'id' when `conversation` is a stable id the channel gives (a thread URL, a chat id); 'name' when it is only a
+    # display name or window title, which two different people can share
+    conversation_by: str = 'id'
 
     def latest(self):
         theirs = [m for m in self.messages if m.get('from') == 'them']
@@ -132,6 +135,8 @@ def verify(decision, context):
     body = {'key': str(uuid.uuid4()), 'thread': thread_key(context['ruleID'], context['conversation']),
             'kind': decision['kind'], 'channel': context['channel'], 'evidence': evidence[:3],
             'rule': {'id': context['ruleID'], 'label': fold(context.get('ruleLabel'))[:80]}}
+    if context.get('conversationBy') == 'name':
+        body['threadBy'] = 'name'
     known = fold(context.get('handle'))
     handle = known or text('handle')
     if handle and (known or any(handle.lower() in t for t in lowered)) and len(handle) <= 300:
@@ -222,8 +227,12 @@ class AutoWatch:
                CREATE INDEX IF NOT EXISTS watch_outbox_due ON watch_outbox(status, release_at);'''
 
     def __init__(self, store, rule, adapter, responder, crm=None, send=False, clock=time.time, on_handoff=None,
-                 log=None, hold_seconds=0):
+                 log=None, hold_seconds=0, account=None):
         self.store, self.rule, self.adapter, self.responder, self.crm = store, rule, adapter, responder, crm
+        # The inbox account this loop reads and sends as. Seen messages, stopped conversations and held replies are
+        # kept per (rule, account): after switching accounts nothing from the old one is skipped, stopped or sent.
+        account = getattr(adapter, 'account', '') if account is None else account
+        self.scope = self.rule.id + ('|' + hashlib.sha256(str(account).encode('utf-8')).hexdigest()[:24] if account else '')
         self.send, self.clock = send, clock
         if not 0 <= hold_seconds <= 3600:
             raise ValueError('hold_seconds must be between 0 and 3600')
@@ -237,20 +246,23 @@ class AutoWatch:
 
     def _seen(self, message):
         with self.store.db() as db:
-            return db.execute('SELECT 1 FROM watch_state WHERE rule=? AND message=?', (self.rule.id, message)).fetchone()
+            return db.execute('SELECT 1 FROM watch_state WHERE rule=? AND message=?', (self.scope, message)).fetchone()
 
     def _mark(self, incoming, message, outcome):
         with self.store.db() as db:
             db.execute('INSERT OR REPLACE INTO watch_state(rule,message,conversation,outcome,at) VALUES(?,?,?,?,?)',
-                       (self.rule.id, message, thread_key(self.rule.id, incoming.conversation), outcome, self.clock()))
+                       (self.scope, message, thread_key(self.rule.id, incoming.conversation), outcome, self.clock()))
         self.log({'conversation': incoming.conversation, 'message': message, 'outcome': outcome})
         return outcome
 
     def _replies_since(self, since, conversation=None):
-        sql, args = "SELECT COUNT(*), MAX(at) FROM watch_state WHERE rule=? AND outcome IN ('replied','drafted','held') AND at>?", \
-            [self.rule.id, since]
+        # the hourly cap is per rule, across every account it runs as; the gap is per conversation of this account
+        sql = "SELECT COUNT(*), MAX(at) FROM watch_state WHERE outcome IN ('replied','drafted','held') AND at>?"
+        args = [since]
         if conversation:
-            sql, args = sql + ' AND conversation=?', args + [thread_key(self.rule.id, conversation)]
+            sql, args = sql + ' AND rule=? AND conversation=?', args + [self.scope, thread_key(self.rule.id, conversation)]
+        else:
+            sql, args = sql + ' AND (rule=? OR rule LIKE ?)', args + [self.rule.id, self.rule.id + '|%']
         with self.store.db() as db:
             return db.execute(sql, args).fetchone()
 
@@ -258,12 +270,12 @@ class AutoWatch:
         """A person says: never reply in this conversation again."""
         with self.store.db() as db:
             db.execute('INSERT OR REPLACE INTO watch_stops(rule,conversation,at) VALUES(?,?,?)',
-                       (self.rule.id, thread_key(self.rule.id, conversation), self.clock()))
+                       (self.scope, thread_key(self.rule.id, conversation), self.clock()))
 
     def _stopped(self, conversation):
         with self.store.db() as db:
             return db.execute('SELECT 1 FROM watch_stops WHERE rule=? AND conversation=?',
-                              (self.rule.id, thread_key(self.rule.id, conversation))).fetchone()
+                              (self.scope, thread_key(self.rule.id, conversation))).fetchone()
 
     # ---- one pass ---------------------------------------------------------------------------------
 
@@ -338,7 +350,7 @@ class AutoWatch:
         with self.store.db() as db:
             db.execute('INSERT INTO watch_outbox(id,rule,conversation,text,allowed,capture,status,created_at,release_at) '
                        'VALUES(?,?,?,?,?,?,?,?,?)',
-                       (identity, self.rule.id, incoming.conversation, reply, json.dumps(allowed),
+                       (identity, self.scope, incoming.conversation, reply, json.dumps(allowed),
                         json.dumps(verified, ensure_ascii=False) if verified else None, 'held', now,
                         now + self.hold_seconds))
         self.log({'conversation': incoming.conversation, 'held': identity, 'releaseAt': now + self.hold_seconds})
@@ -348,14 +360,14 @@ class AutoWatch:
         with self.store.db() as db:
             changed = db.execute("UPDATE watch_outbox SET status='cancelled', reason='person', text=NULL, capture=NULL, "
                                  "done_at=? WHERE id=? AND rule=? AND status='held'",
-                                 (self.clock(), str(identity), self.rule.id)).rowcount
+                                 (self.clock(), str(identity), self.scope)).rowcount
         return bool(changed)
 
     def flush(self):
         """Send the held replies whose window has ended, after checking them again."""
         with self.store.db() as db:
             due = db.execute("SELECT * FROM watch_outbox WHERE rule=? AND status='held' AND release_at<=? ORDER BY release_at",
-                             (self.rule.id, self.clock())).fetchall()
+                             (self.scope, self.clock())).fetchall()
         results = []
         for item in due:
             text, reason = item['text'], None
@@ -377,6 +389,7 @@ class AutoWatch:
     def _verified(self, incoming, message, decision):
         return verify(decision, {'ruleID': self.rule.id, 'ruleLabel': self.rule.label,
                                  'conversation': incoming.conversation, 'channel': incoming.channel,
+                                 'conversationBy': incoming.conversation_by,
                                  'handle': incoming.handle, 'name': incoming.name,
                                  'messages': incoming.messages, 'observedAt': message.get('at')})
 

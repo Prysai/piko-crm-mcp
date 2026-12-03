@@ -39,7 +39,7 @@ Most of this project is about what an agent **cannot** do.
 | Full delegation (opt-in) | Ordinary single-record writes run without a prompt, each with a before/after snapshot; `undo-op` restores field by field and keeps your later edits. 15 writes/hour; more than 4 in 120 s freezes the session. Stage moves, large value changes, secrets and injection markers still go to a person. One daily digest. Lapses after 90 days unless renewed. | `delegation.py` |
 | Approval channel | Approval goes to the person through MCP *elicitation*. Clients without elicitation do not see write tools at all (unless you opt in to terminal approval). | `mcp_server.py` |
 | Auto-watch lookup | Off until the workspace enables it *and* the connection has `watch`. Matches by account → phone → e-mail; by name only if both workspace and rule allow; ambiguous → nobody. Returns facts only, no private notes; logs no handles, numbers or names. | `watch.py` |
-| Auto-watch capture | Off until the workspace enables it *and* the connection has `capture`. Only creates a contact/inquiry, fills **empty** account/phone/e-mail, adds one note. Never edits or deletes, never matches by name. Unsure cases wait for a person. Every capture is undoable; a person you deleted is never recreated. 120 an hour per connection. | `watch.py` |
+| Auto-watch capture | Off until the workspace enables it *and* the connection has `capture`. Only creates a contact/inquiry, fills **empty** account/phone/e-mail, adds one note. Never edits or deletes, never matches by name. Unsure cases wait for a person, including new contact details for someone recognised only by a display name. Every capture is undoable; a person you deleted is never recreated. 120 an hour per connection. | `watch.py` |
 | Prompt order | Fixed: safety floor → the owner's rules → fenced *data* (knowledge, CRM facts, the one incoming message). Data cannot close its block or open a rules block. Each reply sees only the newest message, no history. | `autowatch.py` |
 | Secrets | Incoming messages with card numbers, ID numbers or codes go to a person unanswered. Drafts that contain them, or mention passwords/codes/card details at all, are not sent. Quotes and summaries holding them are never stored. | `safety.py`, `autowatch.py` |
 | Rate limits | 60 tool calls/minute per connection; auto-watch 30 replies/hour per rule (configurable up to 120) and a minimum gap per conversation. Over the limit, messages wait. | `gateway.py`, `autowatch.py` |
@@ -108,12 +108,23 @@ The loop is two small interfaces:
 from piko_crm_mcp.autowatch import Adapter, AutoWatch, CrmLink, Incoming, Responder, Rule
 
 class MyInbox(Adapter):
-    def poll(self): ...                     # → [Incoming(conversation, channel, messages, handle, name)]
+    account = 'shop@example.com'            # the inbox account; loop state is kept per account
+    def poll(self): ...                     # → [Incoming(conversation, channel, messages, handle, name, conversation_by)]
     def send(self, conversation, text): ... # → True only when the reply is verified as sent
 
 class MyModel(Responder):
     def respond(self, prompt): ...          # prompt["system"], prompt["text"] → {"reply", "handoff", "crm"}
 ```
+
+Two things an adapter must get right:
+
+* `conversation_by`: `"id"` when `conversation` is a stable id from the channel (a thread URL, a chat id), `"name"`
+  when it is only a display name or window title. Two customers can share a name, so for a name-keyed conversation
+  auto-watch still adds notes to the person it recorded before, but a new phone, e-mail or account for them waits for a
+  person (`unconfirmed`) instead of landing on a namesake.
+* `account`: the inbox account the loop reads and sends as (also `piko-crm watch --account`). Seen messages, stopped
+  conversations and held replies are kept per account, so after switching accounts nothing from the previous one is
+  skipped, stopped or sent. The hourly reply cap stays per rule, across accounts.
 
 Or keep it out of process: `--responder "your-command"` runs any program with the prompt as JSON on stdin and reads
 the draft JSON from stdout, so this package depends on no model provider.

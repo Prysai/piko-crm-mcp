@@ -233,3 +233,58 @@ def test_capture_waits_for_dispatch(env):
     env['clock'].now += 181
     loop.run_once()
     assert env['link'].lookup({'channel': 'telegram', 'handle': 'held_p'})['profile']['name'] == 'Held Person'
+
+
+def test_switching_accounts_keeps_state_apart(env):
+    events = []
+    inbox = Inbox()
+    rule = Rule(label='Shop', instructions='Be brief.', knowledge=['Green tea costs 12 USD a box.'])
+
+    def loop_as(account):
+        loop = AutoWatch(env['store'], rule, inbox, Scripted(REPLY), send=True, clock=env['clock'],
+                         hold_seconds=180, account=account, log=events.append)
+        return loop
+    alice = loop_as('alice@shop')
+    inbox.add('c1', 'How much is green tea?', 'm1')
+    assert alice.run_once() == ['held']
+    bob = loop_as('bob@shop')
+    env['clock'].now += 181
+    assert bob.flush() == []                       # Alice's held reply never goes out as Bob
+    assert bob.run_once() == ['held']              # Bob's own inbox is read afresh, not skipped as "seen"
+    bob.stop('c1')
+    assert alice._stopped('c1') is None            # Bob stopping his conversation does not stop Alice's
+    assert alice.flush() == ['dispatched'] and inbox.sent == [('c1', 'Green tea is 12 USD a box.')]
+
+
+def test_hourly_cap_is_per_rule_across_accounts(env):
+    inbox = Inbox()
+    rule = Rule(label='Shop', instructions='Be brief.', replies_per_hour=1)
+    alice = AutoWatch(env['store'], rule, inbox, Scripted(REPLY), send=True, clock=env['clock'], account='alice')
+    bob = AutoWatch(env['store'], rule, inbox, Scripted(REPLY), send=True, clock=env['clock'], account='bob')
+    inbox.add('c1', 'hi', 'm1')
+    assert alice.run_once() == ['replied']
+    inbox.add('c2', 'hi', 'm2')
+    assert bob.run_once() == ['deferred', 'deferred']
+
+
+def test_name_keyed_conversation_never_adds_details_to_a_namesake(env):
+    def draft(phone):
+        return lambda prompt: REPLY | {'crm': {'record': True, 'kind': 'contact', 'name': 'Alex',
+                                               'phone': phone, 'evidence': ['hi, Alex here']}}
+    rule_id = '7d2f0a52-5a7c-4f8e-9a51-0c3f1e2d4b6a'
+    first, inbox, _, _ = watcher(env, draft(''), capture=True, id=rule_id)
+    inbox.items = [Incoming('Alex', 'wechat', [{'id': 'm1', 'from': 'them', 'text': 'hi, Alex here'}],
+                            name='Alex', conversation_by='name')]
+    first.run_once()
+    found = env['crm'].list(OWNER, env['space'], 'contact', 'Alex')
+    assert found['total'] == 1
+    env['clock'].now += 30
+    second, inbox2, _, _ = watcher(env, draft('+1 415 555 0199'), capture=True, id=rule_id)
+    inbox2.items = [Incoming('Alex', 'wechat', [{'id': 'm2', 'from': 'them', 'text': 'hi, Alex here, +1 415 555 0199'}],
+                             name='Alex', conversation_by='name')]
+    second.run_once()
+    from piko_crm_mcp.watch import Watch
+    pending = Watch(env['crm']).list(OWNER, env['space'], 'pending')
+    assert pending and pending[0]['reason'] == 'unconfirmed'
+    body = env['crm'].get(OWNER, env['space'], found['records'][0]['id'])['record']['body']
+    assert 'phones' not in body                    # the number waits for a person instead of landing on Alex

@@ -3,6 +3,17 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/); until 1.0,
 minor versions may change the Python API (the CLI and the MCP tool names stay stable where possible).
 
+## [0.5.0] - 2026-12-03
+
+### Fixed
+- Same-name customers: a capture can say its conversation is known only by a display name (`threadBy: "name"`,
+  `Incoming.conversation_by = "name"`). Such a conversation still adds notes to the person it recorded before, but a
+  new phone, e-mail or account for them is held for a person as `unconfirmed`, so a namesake's details never land on
+  the wrong customer.
+- Account switching: auto-watch keeps seen messages, stopped conversations and held replies per inbox account
+  (`AutoWatch(account=...)`, `Adapter.account`, `watch --account`, `cancel --account`). A reply held under one account
+  is never sent as another. The hourly reply cap stays per rule, across accounts.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added
@@ -54,6 +65,7 @@ The version the paper's experiments ran against.
 ### Added
 - Per-session grants, dry-run-then-confirm writes with plain-words reviews, the stdio MCP server, the reference CRM.
 
+[0.5.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.1.0...v0.2.0

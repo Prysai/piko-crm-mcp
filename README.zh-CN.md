@@ -56,6 +56,7 @@ piko-crm demo --db ~/piko-crm-demo.db
 * **接 MCP 客户端**：把打印出的 `serve` 命令填进客户端的服务器列表（参见 [`examples/mcp_client_config.json`](examples/mcp_client_config.json)）。
 * **试自动值守**：运行打印出的 `watch` 命令，它读取 [`examples/inbox.jsonl`](examples/inbox.jsonl)，按 [`examples/rule.json`](examples/rule.json) 起草回复（默认只起草）。加 `--send` 才会发送并写入 CRM，之后用 `piko-crm captures`、`resolve`、`undo` 查看、处理和撤销。
 * **接自己的渠道和模型**：实现 `Adapter`（收消息、发消息）和 `Responder`（起草回复）两个小接口；或者用 `--responder "你的命令"`，用任意程序通过标准输入输出起草，本项目不依赖任何模型厂商。
+  接渠道时要注意两点。第一，`conversation_by`：会话键是渠道给的稳定 ID（会话链接、聊天 ID）时填 `"id"`，只有显示名或窗口标题时填 `"name"`。同名的人可能不止一个，所以按名字认出的会话只追加备注，要给这个人加新的电话、邮箱或账号时，先留给人确认（`unconfirmed`），不会记到同名的另一个人身上。第二，`account`：值守读写所用的收件箱账号（也可用 `piko-crm watch --account`）。已读记录、停止名单和待发回复都按账号分开，切换账号后不会互相跳过、误停或代发；每小时回复上限仍按规则计算，跨账号合计。
 
 工具清单、库的用法和开发说明见英文 [README](README.md)。
 
