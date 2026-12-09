@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "piko-crm-mcp"
-version = "0.5.0"
+version = "0.6.0"
 description = "CRM + MCP + auto-watch: let an AI agent answer your inbox and keep your CRM current, with each write either approved by a person or made reversible."
 readme = "README.md"
 license = "Apache-2.0"
@@ -32,6 +32,7 @@ dev = ["pytest>=7", "ruff>=0.6"]
 
 [project.scripts]
 piko-crm = "piko_crm_mcp.cli:main"
+piko-crm-mcp = "piko_crm_mcp.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

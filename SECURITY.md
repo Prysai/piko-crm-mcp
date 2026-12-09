@@ -7,7 +7,7 @@ CLI and owns the database file is trusted.
 
 | Threat | Mitigation |
 | --- | --- |
-| A model writes without the person knowing | Confirmed writes need an elicitation answer from the person; no tool approves anything. Clients without elicitation get no write tools unless `--cli-approval` is set. |
+| A model writes without the person knowing | Confirmed writes need an elicitation answer from the person; no tool approves anything. Clients without elicitation get no write tools unless `--cli-approval` is set. Under MCP 2026-07-28 the answer comes back with a `requestState` that is HMAC-signed with a per-process key, bound to the tool, arguments, user, connection and workspace, valid for 10 minutes, and tied to a stored operation that applies once; an edited, foreign, replayed or expired state writes nothing. |
 | A model approves its own write through the shell | `--cli-approval` is off by default; only enable it for agents that cannot run commands. |
 | An approval is reused, replayed or used by another device | Operations are bound to member, session and grant, expire after 10 minutes, are used once, and are re-checked against the current grant, role and workspace state. |
 | Access outlives a change of mind | Revoking a grant deletes its pending operations; lowering a role or pausing a workspace takes effect on the next call. |

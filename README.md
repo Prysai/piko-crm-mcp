@@ -1,15 +1,17 @@
-<p align="center"><img src="docs/assets/banner.png" alt="piko-crm-mcp: CRM + MCP + auto-watch" width="100%"></p>
+<!-- mcp-name: io.github.prysai/piko-crm-mcp -->
+
+<p align="center"><img src="https://raw.githubusercontent.com/Prysai/piko-crm-mcp/main/docs/assets/banner.png" alt="piko-crm-mcp: CRM + MCP + auto-watch" width="100%"></p>
 
 <p align="center">
 <a href="https://github.com/Prysai/piko-crm-mcp/actions/workflows/test.yml"><img alt="tests" src="https://github.com/Prysai/piko-crm-mcp/actions/workflows/test.yml/badge.svg"></a>
-<a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+<a href="https://github.com/Prysai/piko-crm-mcp/blob/main/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
 <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue">
 <img alt="No runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen">
 <a href="https://doi.org/10.5281/zenodo.24729210"><img alt="Paper DOI" src="https://zenodo.org/badge/DOI/10.5281/zenodo.24729210.svg"></a>
 </p>
 
 <p align="center"><b>Let an AI agent answer your inbox and keep your CRM up to date, without letting it act behind your back.</b><br>
-<a href="#quick-start">Quick start</a> · <a href="#safety-model">Safety model</a> · <a href="#full-delegation">Full delegation</a> · <a href="paper/">Paper</a> · <a href="README.zh-CN.md">中文</a></p>
+<a href="#quick-start">Quick start</a> · <a href="#safety-model">Safety model</a> · <a href="#full-delegation">Full delegation</a> · <a href="https://github.com/Prysai/piko-crm-mcp/tree/main/paper/">Paper</a> · <a href="https://github.com/Prysai/piko-crm-mcp/blob/main/README.zh-CN.md">中文</a></p>
 
 The project has three parts, and together they form one loop:
 
@@ -21,11 +23,11 @@ The project has three parts, and together they form one loop:
 * **Auto-watch**: a channel- and model-agnostic loop that reads new messages, looks the person up in CRM, drafts a
   reply strictly from the owner's written rules, and records the person back into CRM.
 
-<p align="center"><img src="docs/assets/loop.png" alt="The loop: inbox → auto-watch ⇄ CRM ⇄ MCP agents, a person decides the exceptions" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Prysai/piko-crm-mcp/main/docs/assets/loop.png" alt="The loop: inbox → auto-watch ⇄ CRM ⇄ MCP agents, a person decides the exceptions" width="100%"></p>
 
 It is extracted from [Piko](https://piko.prysai.com), where the same mechanism connects the Piko apps' auto-watch to a
 shared CRM, and it is the reference implementation of the paper
-[*Delegation Without Approval*](paper/) ([DOI 10.5281/zenodo.24729210](https://doi.org/10.5281/zenodo.24729210)).
+[*Delegation Without Approval*](https://github.com/Prysai/piko-crm-mcp/tree/main/paper/) ([DOI 10.5281/zenodo.24729210](https://doi.org/10.5281/zenodo.24729210)).
 Piko's apps, accounts and hosted service are not part of it.
 
 ## Safety model
@@ -37,7 +39,7 @@ Most of this project is about what an agent **cannot** do.
 | Access | Each agent/device connection has its own grant (`read`/`write`, plus `watch` and `capture` for auto-watch). Effective access is the smaller of grant and role, re-checked on every call. | `gateway.py`, `crm.py` |
 | Confirmed writes | A write tool never writes. It is planned, **executed for real inside a SAVEPOINT and rolled back** (so it fails now, not after approval), described field by field, stored for 10 minutes for that session only, re-checked and applied at most once after a person accepts. There is no `confirm` tool. | `gateway.py` |
 | Full delegation (opt-in) | Ordinary single-record writes run without a prompt, each with a before/after snapshot; `undo-op` restores field by field and keeps your later edits. 15 writes/hour; more than 4 in 120 s freezes the session. Stage moves, large value changes, secrets and injection markers still go to a person. One daily digest. Lapses after 90 days unless renewed. | `delegation.py` |
-| Approval channel | Approval goes to the person through MCP *elicitation*. Clients without elicitation do not see write tools at all (unless you opt in to terminal approval). | `mcp_server.py` |
+| Approval channel | Approval goes to the person through MCP *elicitation*. Under MCP 2026-07-28 the write call returns `input_required` with the review; the client asks the person and calls again with the answer. The state it carries back is signed, bound to the same arguments and connection, expires in 10 minutes and approves one write once. Clients without elicitation do not see write tools at all (unless you opt in to terminal approval). | `mcp_server.py` |
 | Auto-watch lookup | Off until the workspace enables it *and* the connection has `watch`. Matches by account → phone → e-mail; by name only if both workspace and rule allow; ambiguous → nobody. Returns facts only, no private notes; logs no handles, numbers or names. | `watch.py` |
 | Auto-watch capture | Off until the workspace enables it *and* the connection has `capture`. Only creates a contact/inquiry, fills **empty** account/phone/e-mail, adds one note. Never edits or deletes, never matches by name. Unsure cases wait for a person, including new contact details for someone recognised only by a display name. Every capture is undoable; a person you deleted is never recreated. 120 an hour per connection. | `watch.py` |
 | Prompt order | Fixed: safety floor → the owner's rules → fenced *data* (knowledge, CRM facts, the one incoming message). Data cannot close its block or open a rules block. Each reply sees only the newest message, no history. | `autowatch.py` |
@@ -47,7 +49,7 @@ Most of this project is about what an agent **cannot** do.
 | Send window | Optionally hold each reply (`--hold-seconds 180`), re-check it for secrets and for prices the knowledge and CRM facts do not contain, and let a person cancel it. | `autowatch.py` |
 | Dry run | The auto-watch loop only drafts until you pass `--send`; a dry run writes nothing to CRM. | `autowatch.py` |
 
-See [SECURITY.md](SECURITY.md) for the threat model and how to report a problem.
+See [SECURITY.md](https://github.com/Prysai/piko-crm-mcp/blob/main/SECURITY.md) for the threat model and how to report a problem.
 
 ## Quick start
 
@@ -62,14 +64,14 @@ sample workspace with auto-watch enabled and two connections: `demo` (an agent w
 (auto-watch with lookup and capture). It prints the commands to run.
 
 **Connect an agent over MCP.** Add the printed `serve` command to your MCP client's server list
-(see [`examples/mcp_client_config.json`](examples/mcp_client_config.json)), then ask: *"Which deals are open? Add a task
+(see [`examples/mcp_client_config.json`](https://github.com/Prysai/piko-crm-mcp/blob/main/examples/mcp_client_config.json)), then ask: *"Which deals are open? Add a task
 to call Fang Wang back on Friday."* The task is only written after you accept the approval the client shows you.
 
-**Try auto-watch.** Run the printed `watch` command. It reads [`examples/inbox.jsonl`](examples/inbox.jsonl), answers
-from [`examples/rule.json`](examples/rule.json) with a knowledge-only demo responder, and prints drafts (dry run).
+**Try auto-watch.** Run the printed `watch` command. It reads [`examples/inbox.jsonl`](https://github.com/Prysai/piko-crm-mcp/blob/main/examples/inbox.jsonl), answers
+from [`examples/rule.json`](https://github.com/Prysai/piko-crm-mcp/blob/main/examples/rule.json) with a knowledge-only demo responder, and prints drafts (dry run).
 Add `--send` to send and record into CRM, and `--hold-seconds 180` to keep a window to take replies back.
 
-<p align="center"><img src="docs/assets/demo.png" alt="Terminal: auto-watch drafts, a sensitive message handed to a person, then the daily digest" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Prysai/piko-crm-mcp/main/docs/assets/demo.png" alt="Terminal: auto-watch drafts, a sensitive message handed to a person, then the daily digest" width="100%"></p>
 
 Review what auto-watch recorded:
 
@@ -81,7 +83,7 @@ piko-crm undo     --db … --workspace … --user me <id>
 
 ## Full delegation
 
-<p align="center"><img src="docs/assets/modes.png" alt="Confirm every write (default) versus reversible full delegation (opt-in)" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Prysai/piko-crm-mcp/main/docs/assets/modes.png" alt="Confirm every write (default) versus reversible full delegation (opt-in)" width="100%"></p>
 
 Confirmation is the default. When you trust an agent with routine work, switch *that one connection* to full delegation.
 This turns on the four mechanisms from appendix A of the paper:
@@ -164,8 +166,12 @@ python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest -q && .venv/bin/ruff check src tests
 ```
 
-Python 3.10+, no runtime dependencies. The MCP server negotiates protocol versions `2025-11-25`, `2025-06-18` and
-`2025-03-26` and has been exercised with the official MCP Python client, including elicitation.
+Python 3.10+, no runtime dependencies. The MCP server speaks protocol `2026-07-28` (stateless: `server/discover`,
+version and capabilities on every request, approval through `input_required`) and, in the same process, the
+`initialize` handshake of `2025-11-25`, `2025-06-18` and `2025-03-26`. Both were exercised with the official MCP
+Python SDK 2.3, approval included. Authorization in the MCP spec applies to HTTP servers; this one runs on stdio and
+gets its identity from the command line. `server.json` describes the package for the
+[MCP Registry](https://registry.modelcontextprotocol.io).
 
 **Not included** (present in the production system this comes from): encryption of record bodies at rest, keyed
 hashing of phone numbers and handles, custom permission groups, invitations, imports, dashboards, and the channel
@@ -174,11 +180,11 @@ file accordingly.
 
 ## Research
 
-This repository implements **[Delegation Without Approval](paper/)** (Piko Research 2026-03,
+This repository implements **[Delegation Without Approval](https://github.com/Prysai/piko-crm-mcp/tree/main/paper/)** (Piko Research 2026-03,
 [DOI 10.5281/zenodo.24729210](https://doi.org/10.5281/zenodo.24729210)): the paper's experiments ran against `v0.2.0`,
 and its appendix A is implemented from `v0.3.0`. The paper builds on
 [PESA](https://piko.prysai.com/research/pesa). To cite either the software or the paper, use GitHub's
-*Cite this repository* button ([`CITATION.cff`](CITATION.cff)).
+*Cite this repository* button ([`CITATION.cff`](https://github.com/Prysai/piko-crm-mcp/blob/main/CITATION.cff)).
 
 ## Roadmap
 
@@ -187,11 +193,11 @@ and its appendix A is implemented from `v0.3.0`. The paper builds on
 - A small web view for the daily digest and pending decisions.
 - Packaging on PyPI.
 
-Ideas and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Ideas and pull requests are welcome; see [CONTRIBUTING.md](https://github.com/Prysai/piko-crm-mcp/blob/main/CONTRIBUTING.md).
 
 ## License and trademarks
 
-Code: [Apache License 2.0](LICENSE). The names "Piko" and "Prysai" and the Piko logo are not licensed under it; you
+Code: [Apache License 2.0](https://github.com/Prysai/piko-crm-mcp/blob/main/LICENSE). The names "Piko" and "Prysai" and the Piko logo are not licensed under it; you
 may say your project is based on piko-crm-mcp, but please do not present a fork as Piko.
 
-[中文说明](README.zh-CN.md)
+[中文说明](https://github.com/Prysai/piko-crm-mcp/blob/main/README.zh-CN.md)

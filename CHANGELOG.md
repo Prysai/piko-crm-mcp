@@ -3,6 +3,25 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/); until 1.0,
 minor versions may change the Python API (the CLI and the MCP tool names stay stable where possible).
 
+## [0.6.0] - 2026-12-08
+
+### Added
+- MCP protocol `2026-07-28`. Requests that carry `io.modelcontextprotocol/protocolVersion` in `_meta` are served
+  without a handshake or session: `server/discover`, capabilities read from each request, `resultType` on every
+  result, `ttlMs`/`cacheScope` on lists, `-32022` for an unsupported version and `-32021` when a write needs
+  elicitation the client did not declare. `ping` and `logging/setLevel` are gone in this version.
+- Approval without server-to-client requests: a confirmed write returns `input_required` with the review card and a
+  `requestState`. The state is HMAC-signed with a key that lives only in the server process, bound to the tool, its
+  arguments, the user, connection and workspace, and expires in 10 minutes; the stored operation still applies at
+  most once. A held red-line write on a delegated connection is asked the same way.
+- `server.json` for the official MCP Registry, the `mcp-name` marker in the README, a `piko-crm-mcp` command (same as
+  `piko-crm`, so `uvx piko-crm-mcp` works) and a release workflow that runs only when started by hand.
+
+### Changed
+- The `initialize` handshake (`2025-11-25`, `2025-06-18`, `2025-03-26`) still works in the same process. A request
+  sent before `initialize` without the new `_meta` now gets `-32602` instead of `-32002`.
+- README links and images are absolute, so they also work on PyPI.
+
 ## [0.5.0] - 2026-12-03
 
 ### Fixed
@@ -65,6 +84,7 @@ The version the paper's experiments ran against.
 ### Added
 - Per-session grants, dry-run-then-confirm writes with plain-words reviews, the stdio MCP server, the reference CRM.
 
+[0.6.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Prysai/piko-crm-mcp/compare/v0.2.0...v0.3.0
