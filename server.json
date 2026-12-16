@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.prysai/piko-crm-mcp",
+  "title": "Piko CRM",
+  "description": "A local CRM for AI agents. Reads are open; a person approves every write, or it is reversible.",
+  "version": "0.6.0",
+  "repository": {
+    "url": "https://github.com/Prysai/piko-crm-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/Prysai/piko-crm-mcp",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "piko-crm-mcp",
+      "version": "0.6.0",
+      "runtimeHint": "uvx",
+      "transport": {"type": "stdio"},
+      "packageArguments": [
+        {"type": "positional", "value": "serve", "description": "Run the MCP server on stdio"},
+        {"type": "named", "name": "--db", "format": "filepath", "isRequired": true,
+         "description": "SQLite database file created by `piko-crm-mcp init` or `piko-crm-mcp demo`",
+         "placeholder": "/absolute/path/to/crm.db"},
+        {"type": "named", "name": "--workspace", "isRequired": true,
+         "description": "Workspace id printed by `init` or `demo`"},
+        {"type": "named", "name": "--user", "isRequired": true,
+         "description": "Your user id in that workspace", "default": "me"},
+        {"type": "named", "name": "--session", "isRequired": true,
+         "description": "The connection this agent uses, granted with `piko-crm-mcp connect`", "default": "demo"},
+        {"type": "named", "name": "--lang", "description": "Language of reviews and messages",
+         "default": "en", "choices": ["en", "zh-Hans", "zh-Hant"]}
+      ]
+    }
+  ]
+}

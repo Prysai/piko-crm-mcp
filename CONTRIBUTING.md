@@ -27,6 +27,16 @@ python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 3. Update `CHANGELOG.md` under an *Unreleased* heading, and the README if user-facing behaviour changes.
 4. README images are rendered from `docs/assets/src/*.html` with `docs/assets/src/render.sh`; edit the HTML, not the PNG.
 
+## Releasing
+
+1. Bump the version in `pyproject.toml`, `src/piko_crm_mcp/__init__.py`, `server.json` (twice) and `CITATION.cff`;
+   move the changelog entries under the new version. `tests/test_package_metadata.py` fails if they disagree.
+2. Tag `vX.Y.Z` on `main` and create the GitHub release.
+3. PyPI and the [MCP Registry](https://registry.modelcontextprotocol.io) are published by the `release` workflow,
+   started by hand with the tag. It builds and tests the tag, publishes to PyPI through a trusted publisher, then
+   publishes `server.json` with `mcp-publisher` under `io.github.prysai/*` (GitHub OIDC). A Registry version cannot
+   be changed after publishing; fix mistakes with a new version.
+
 ## Security issues
 
 Please do not open public issues for vulnerabilities; see [SECURITY.md](SECURITY.md).

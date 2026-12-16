@@ -120,7 +120,7 @@ def test_malformed_input_is_answered_not_fatal(setup):
                               json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                                           'params': {'name': 'crm.search', 'arguments': 'oops'}}) + '\n',
                               json.dumps({'jsonrpc': '2.0', 'id': 2, 'method': 'nope'}) + '\n'])
-    assert [m.get('error', {}).get('code') for m in out] == [-32700, -32600, -32002, None, None, -32601]
+    assert [m.get('error', {}).get('code') for m in out] == [-32700, -32600, -32602, None, None, -32601]
     assert out[4]['result']['isError'] is True
 
 
